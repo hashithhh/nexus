@@ -1,0 +1,80 @@
+"""Pytest configuration: test settings + isolated async DB + app client.
+
+Tests run against an in-memory SQLite instance so the suite is fully offline
+and fast. The ORM uses a dialect-agnostic GUID type (see app/db/types.py), so
+the same models run against Postgres in production and SQLite here.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+# Force deterministic test settings before the app is imported.
+os.environ.setdefault("ENV", "test")
+os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-use-32chars")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+
+import app.models  # noqa: F401  (registers all models on Base.metadata)
+from app.db.base import Base
+from app.db.session import get_db
+from app.main import app as fastapi_app
+
+
+@pytest.fixture(scope="session")
+def event_loop():
+    loop = asyncio.new_event_loop()
+    yield loop
+    loop.close()
+
+
+@pytest_asyncio.fixture
+async def engine():
+    _engine = create_async_engine(
+        "sqlite+aiosqlite:///:memory:",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    async with _engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield _engine
+    async with _engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await _engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def db_session(engine) -> AsyncIterator[AsyncSession]:
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+
+
+@pytest_asyncio.fixture
+async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+    """HTTP client wired to use the per-test in-memory DB session."""
+
+    async def _override_get_db() -> AsyncIterator[AsyncSession]:
+        try:
+            yield db_session
+        except Exception:
+            await db_session.rollback()
+            raise
+
+    fastapi_app.dependency_overrides[get_db] = _override_get_db
+    transport = ASGITransport(app=fastapi_app)
+    try:
+        async with AsyncClient(transport=transport, base_url="http://test") as ac:
+            yield ac
+    finally:
+        fastapi_app.dependency_overrides.clear()

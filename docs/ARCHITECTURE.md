@@ -1,0 +1,89 @@
+# Architecture
+
+## Goals
+- **Autonomous**: agents plan, delegate, execute, and self-correct over long horizons.
+- **Observable**: every decision, tool call, and token is traceable.
+- **Composable**: agents, memory stores, and retrievers are pluggable.
+- **Enterprise-grade**: auth, RBAC, multi-tenancy, audit, and governance built-in.
+
+## System context
+
+```
+                                 ┌──────────────┐
+                                 │   Operator   │
+                                 └──────┬───────┘
+                                        │ browser
+                          ┌─────────────▼──────────────┐
+                          │      Next.js Web Client     │
+                          │ (dashboard, canvas, explorer)│
+                          └─────────────┬──────────────┘
+                                        │ REST / SSE / WS · JWT
+                          ┌─────────────▼──────────────┐
+                          │        FastAPI Gateway      │
+                          │ auth · users · rbac · audit │
+                          └─────┬──────────┬─────────┬──┘
+            ┌───────────────────┘          │         └────────────────────┐
+            │                              │                              │
+   ┌────────▼─────────┐          ┌─────────▼─────────┐         ┌──────────▼─────────┐
+   │   Agent Runtime   │          │   Research Core   │         │  Evaluation Engine │
+   │ LangGraph + LLMs  │          │  Planner/Tasks    │         │  Metrics & Bench   │
+   └───┬────────┬──────┘          └──────┬────────────┘         └────────────────────┘
+       │        │                        │
+  ┌────▼──┐  ┌──▼────────────────────────▼──────────────────────────────┐
+  │Memory │  │   Memory tier (episodic / semantic / procedural / KG)     │
+  └───────┘  └──┬───────────────┬───────────────┬────────────────────────┘
+               │               │               │
+         ┌─────▼─────┐   ┌─────▼─────┐    ┌─────▼─────┐
+         │ PostgreSQL│   │   Redis   │    │   Neo4j   │
+         └───────────┘   └───────────┘    └───────────┘
+                                                   │
+                                            ┌──────▼──────┐
+                                            │  Weaviate   │
+                                            │  (vectors)  │
+                                            └─────────────┘
+```
+
+## Module boundaries (per phase)
+
+| Phase | Module | Responsibility |
+|-------|--------|----------------|
+| 1 | `core` | config, logging, observability, DB engine, security |
+| 1 | `auth` | users, sessions, JWT issuance, password hashing |
+| 2 | `agents` | agent protocol, registry, LangGraph orchestration |
+| 2 | `research` | tasks, plans, message bus |
+| 3 | `memory` | episodic / semantic / procedural / KG memory |
+| 4 | `rag` | ingestion, chunking, embeddings, hybrid retrieval, citations |
+| 5 | — | Frontend workspace, agent visualization |
+| 6 | `collab` | dynamic delegation, reputation, failure recovery |
+| 7 | `eval` | hallucination / retrieval / agent / cost / latency metrics |
+| 8 | `horizon` | goals, progress tracking, timeline memory |
+| 9 | `quantum` | Qiskit, QAOA, quantum retrieval/scheduling experiments |
+| 10 | `platform` | plugins, SDK, marketplace, federation, governance |
+
+## Cross-cutting concerns
+
+- **Configuration**: pydantic-settings, validated at startup; fail-fast on bad config.
+- **Observability**: structured JSON logs, OpenTelemetry traces, Prometheus metrics.
+- **Security**: bcrypt password hashing, JWT access+refresh, RBAC roles, audit log.
+- **Resilience**: retry-with-backoff for I/O, circuit breakers for LLM providers.
+- **Migrations**: Alembic, versioned and reversible.
+
+## Data ownership
+
+- **PostgreSQL** = system of record (users, tasks, plans, runs, evaluations).
+- **Redis** = session cache, pub/sub message bus, rate limiting.
+- **Neo4j** = knowledge graph / relational memory.
+- **Weaviate** = vector embeddings for RAG and semantic memory.
+
+## API design
+
+- REST for CRUD + control plane.
+- Server-Sent Events (SSE) for live agent stream.
+- WebSocket for collaborative canvas sync.
+- OpenAPI schema generated; consumed by `packages/api-contracts`.
+
+## Tenancy & security model
+
+- Single-tenant in Phase 1; multi-tenant `workspace_id` reserved on every table.
+- Every authenticated request carries a JWT; routes are guarded by dependency.
+- Secrets never logged; PII redacted in logs.

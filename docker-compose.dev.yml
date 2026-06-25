@@ -1,0 +1,32 @@
+# Development overrides. Use with: docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+# (this file is tracked; docker-compose.override.yml is git-ignored for personal tweaks)
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    volumes:
+      - ./apps/api:/app
+    command: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    environment:
+      ENV: development
+      LOG_LEVEL: DEBUG
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+      - /app/.next
+    command: npm run dev
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    restart: unless-stopped
+    ports:
+      - "9100:9100"
+    networks: [research-net]

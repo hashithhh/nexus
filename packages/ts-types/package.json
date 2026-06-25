@@ -1,0 +1,14 @@
+{
+  "name": "@research/ts-types",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['dist','node_modules']) fs.rmSync(p,{recursive:true,force:true})\""
+  },
+  "devDependencies": {
+    "typescript": "^5.5.3"
+  }
+}

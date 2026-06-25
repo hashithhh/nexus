@@ -1,0 +1,60 @@
+"""Liveness/readiness + Prometheus metrics endpoint.
+
+Readiness checks each external dependency we depend on for serving real traffic:
+the database and Redis. If either is unreachable the endpoint returns 503 so a
+load balancer can stop routing requests.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, status
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.logging import get_logger
+from app.core.observability import metrics_response
+from app.db.redis import get_redis
+from app.db.session import get_db
+from app.schemas.common import Message
+
+router = APIRouter(tags=["health"])
+logger = get_logger(__name__)
+
+
+@router.get("/health", response_model=Message, status_code=status.HTTP_200_OK)
+async def health() -> Message:
+    """Liveness probe — process is up."""
+    return Message(message="ok")
+
+
+@router.get("/ready", status_code=status.HTTP_200_OK)
+async def ready(db: AsyncSession = Depends(get_db)) -> JSONResponse:
+    """Readiness probe — DB and Redis are reachable."""
+    checks: dict[str, str] = {}
+
+    try:
+        await db.execute(text("SELECT 1"))
+        checks["database"] = "ok"
+    except Exception as e:
+        logger.warning("ready_db_failed", error=str(e))
+        checks["database"] = "fail"
+
+    try:
+        await get_redis().ping()
+        checks["redis"] = "ok"
+    except Exception as e:
+        logger.warning("ready_redis_failed", error=str(e))
+        checks["redis"] = "fail"
+
+    healthy = all(v == "ok" for v in checks.values())
+    code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(
+        status_code=code,
+        content={"status": "ready" if healthy else "degraded", "checks": checks},
+    )
+
+
+@router.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    return metrics_response()

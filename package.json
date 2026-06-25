@@ -1,0 +1,25 @@
+{
+  "name": "research-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "npm run build --workspace @research/ts-types && npm run build --workspace @research/api-contracts && npm run build --workspace research-api && npm run build --workspace research-web",
+    "lint": "npm --workspaces --if-present run lint",
+    "test": "npm --workspaces --if-present run test",
+    "type-check": "npm --workspaces --if-present run type-check",
+    "clean": "turbo run clean",
+    "format": "turbo run format"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0"
+  },
+  "packageManager": "npm@10.8.0",
+  "engines": {
+    "node": ">=20"
+  }
+}

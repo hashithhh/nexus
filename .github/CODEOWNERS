@@ -1,0 +1,13 @@
+# Code owners for the research platform.
+# PRs modifying these paths will automatically request review.
+
+# Backend (FastAPI, Python)
+apps/api/              @backend
+
+# Frontend (Next.js, TypeScript)
+apps/web/              @frontend
+
+# Infrastructure & deployment
+infra/                 @devops
+docker-compose*.yml    @devops
+.github/               @devops
