@@ -7,7 +7,9 @@ startup via pydantic-settings. The application fails fast on invalid config.
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import (
     Field,
@@ -22,7 +24,7 @@ class Settings(BaseSettings):
     """Strongly-typed, validated application settings."""
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(".env", "../../.env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -50,12 +52,13 @@ class Settings(BaseSettings):
     postgres_user: str = "research"
     postgres_password: str = "research"
     postgres_db: str = "research_platform"
-    postgres_host: str = "postgres"
+    postgres_host: str = "localhost"
     postgres_port: int = 5432
     database_url: str | None = None
     database_echo: bool = False
     database_pool_size: int = 10
     database_max_overflow: int = 20
+    local_sqlite_fallback: bool = True
 
     # --- Redis ---
     redis_url: RedisDsn = RedisDsn.build(scheme="redis", host="redis", port=6379, path="/0")
@@ -69,6 +72,90 @@ class Settings(BaseSettings):
     weaviate_url: str = "http://weaviate:8080"
     weaviate_grpc_url: str = "http://weaviate:50051"
     weaviate_api_key: str | None = None
+
+    # --- LLM Providers ---
+    openai_api_key: str | None = None
+    anthropic_api_key: str | None = None
+    groq_api_key: str | None = None
+    together_api_key: str | None = None
+    default_llm_model: str = "gpt-4o-mini"
+    # Optional explicit provider override (openai | anthropic | groq | together).
+    # When unset, the provider is inferred from the model name, then from
+    # whichever single API key is configured.
+    llm_provider: str | None = None
+
+    # --- RAG / Embeddings ---
+    embedding_provider: str = "local"
+    embedding_model: str = "local-hash-embedding-v1"
+    embedding_dimension: int = 384
+    embedding_cache_size: int = 2048
+    rag_chunk_size: int = 1000
+    # ~125 tokens at 4 chars/token — enough to keep list items and sentences
+    # coherent across chunk boundaries.
+    rag_chunk_overlap: int = 500
+    # Compression: token budget for compressed document chunks in the read path.
+    rag_compression_token_budget: int = 300
+    # Cross-encoder reranking (optional heavyweight dependency). When disabled
+    # or the package/model is unavailable, a lexical reranker is used instead.
+    rag_reranker_enabled: bool = False
+    rag_reranker_model: str = "BAAI/bge-reranker-large"
+    # Minimum evidence to keep a retrieved chunk: below this vector similarity
+    # AND with no keyword hits, a chunk is treated as noise and dropped.
+    rag_min_vector_score: float = 0.15
+    memory_retrieval_top_k: int = 5
+    memory_retrieval_score_threshold: float = 0.15
+    memory_extraction_enabled: bool = True
+
+    # --- Memory pipeline (Phase 3, Milestone 3) ---
+    # Composite ranking: score = w_sim*similarity + w_imp*importance + w_rec*recency.
+    memory_ranking_similarity_weight: float = 0.55
+    memory_ranking_importance_weight: float = 0.25
+    memory_ranking_recency_weight: float = 0.20
+    memory_recency_half_life_days: float = 30.0
+    memory_min_combined_score: float = 0.2
+    memory_result_dedup_threshold: float = 0.75
+    # Evolution thresholds (cosine similarity of stored vs candidate content).
+    memory_duplicate_threshold: float = 0.95
+    memory_merge_threshold: float = 0.90
+    # Fusion: hard cap on memory context injected into prompts (~4 chars/token).
+    memory_context_token_budget: int = 600
+    # Extraction: drop candidates below this importance; record interaction summaries.
+    memory_extraction_min_importance: float = 0.25
+    memory_capture_interactions: bool = True
+    # Decay: prune memories once decayed importance falls below the floor.
+    memory_decay_enabled: bool = True
+    memory_decay_half_life_days: float = 45.0
+    memory_decay_prune_floor: float = 0.05
+    memory_decay_min_age_days: float = 30.0
+
+    # --- Attribution (Phase 6) ---
+    # Causal attribution runs entirely off the request path. When disabled, the
+    # capture scheduler is a no-op and no attribution rows are written.
+    attribution_enabled: bool = True
+    # A claim scoring below this support is treated as ungrounded by the
+    # retrieved set — the hallucination signal surfaced to callers.
+    attribution_support_threshold: float = 0.35
+    # Edges below this causal score are noise and are not persisted.
+    attribution_edge_min_causal_score: float = 0.05
+    # Recalibration: below this many measured retrievals the learner declines to
+    # train, so early noise never reshapes ranking.
+    recalibration_min_samples: int = 20
+    # Training runs periodically in the background. It only writes weight sets;
+    # whether they reach ranking is a separate switch (recalibration_enabled),
+    # so leaving training on costs nothing but keeps the loop closed.
+    recalibration_training_enabled: bool = True
+    recalibration_train_interval_minutes: float = 60.0
+    # Hysteresis. A freshly trained weight set only goes live if it beats the
+    # incumbent on held-out data by this margin (mean log loss). Without it a
+    # single unlucky training round could flip ranking; with it, ranking only
+    # moves on evidence that the challenger is genuinely better.
+    recalibration_promotion_margin: float = 0.01
+    # Applying learned weights is the one part of Phase 6 on the request path,
+    # so it is opt-in. Off (or untrained) means ranking is exactly Phase 3's.
+    recalibration_enabled: bool = False
+    # Share of the final score taken from the learned model; the remainder
+    # stays with the existing hybrid + rerank blend.
+    recalibration_blend_weight: float = 0.5
 
     # --- Observability ---
     otel_exporter_otlp_endpoint: str | None = None
@@ -93,6 +180,8 @@ class Settings(BaseSettings):
     @property
     def effective_database_url(self) -> str:
         if self.database_url:
+            if self.should_use_local_sqlite_fallback(self.database_url):
+                return self.local_sqlite_database_url
             return self.database_url
         return str(
             PostgresDsn.build(
@@ -104,6 +193,22 @@ class Settings(BaseSettings):
                 path=self.postgres_db,
             )
         )
+
+    @property
+    def local_sqlite_database_url(self) -> str:
+        db_path = Path(__file__).resolve().parents[2] / "dev.db"
+        return f"sqlite+aiosqlite:///{db_path.as_posix()}"
+
+    @property
+    def uses_sqlite(self) -> bool:
+        return self.effective_database_url.startswith("sqlite")
+
+    def should_use_local_sqlite_fallback(self, database_url: str) -> bool:
+        """Use SQLite for local dev when `.env` points to Docker-only service DNS."""
+        if self.env != "development" or not self.local_sqlite_fallback:
+            return False
+        parsed = urlparse(database_url)
+        return parsed.hostname in {"postgres", "db"} and not Path("/.dockerenv").exists()
 
     @field_validator("jwt_secret")
     @classmethod

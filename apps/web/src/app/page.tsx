@@ -2,6 +2,8 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+
+import { NexusLoader } from "@/components/brand/nexus-logo-animated";
 import { useAuthStore } from "@/store/auth-store";
 
 export default function HomePage() {
@@ -9,16 +11,12 @@ export default function HomePage() {
   const accessToken = useAuthStore((s) => s.accessToken);
 
   useEffect(() => {
-    if (accessToken) {
-      router.replace("/dashboard");
-    } else {
-      router.replace("/login");
-    }
+    router.replace(accessToken ? "/chat" : "/login");
   }, [accessToken, router]);
 
   return (
-    <main className="flex h-screen items-center justify-center">
-      <p className="text-muted-foreground">Loading…</p>
+    <main className="flex h-screen items-center justify-center bg-background">
+      <NexusLoader gradientId="nx-home" />
     </main>
   );
 }

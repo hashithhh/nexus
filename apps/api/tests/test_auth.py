@@ -87,6 +87,22 @@ async def test_me_returns_profile(client):
 
 
 @pytest.mark.asyncio
+async def test_openapi_declares_bearer_auth_for_protected_routes(client):
+    response = await client.get("/openapi.json")
+    assert response.status_code == 200
+    spec = response.json()
+
+    assert "HTTPBearer" in spec["components"]["securitySchemes"]
+    assert spec["paths"]["/api/v1/auth/me"]["get"]["security"] == [{"HTTPBearer": []}]
+    assert spec["paths"]["/api/v1/documents/upload"]["post"]["security"] == [{"HTTPBearer": []}]
+    assert spec["paths"]["/api/v1/documents/search"]["post"]["security"] == [{"HTTPBearer": []}]
+    assert not any(
+        param.get("name") == "authorization"
+        for param in spec["paths"]["/api/v1/documents/upload"]["post"].get("parameters", [])
+    )
+
+
+@pytest.mark.asyncio
 async def test_refresh_flow(client):
     reg = await client.post(
         "/api/v1/auth/register",

@@ -1,0 +1,26 @@
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="nx-main" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7C3AED"/>
+      <stop offset="0.45" stop-color="#6D5BFF"/>
+      <stop offset="0.75" stop-color="#2563FF"/>
+      <stop offset="1" stop-color="#00E5FF"/>
+    </linearGradient>
+    <linearGradient id="nx-right" x1="56" y1="8" x2="42" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E4E9FF"/>
+      <stop offset="0.5" stop-color="#93B4FF"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <radialGradient id="nx-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="0.4" stop-color="#A5E8FF" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#A5E8FF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <path d="M8 8 L14.5 8 L14.5 56 L8 56 Z" fill="url(#nx-main)"/>
+  <path d="M8 56 L14.5 56 L31 37 L24.5 37 Z" fill="url(#nx-main)"/>
+  <path d="M49.5 8 L56 8 L56 56 L49.5 56 Z" fill="url(#nx-right)"/>
+  <path d="M56 8 L49.5 8 L33 27 L39.5 27 Z" fill="url(#nx-right)"/>
+  <path d="M8 8 L14.5 8 L56 56 L49.5 56 Z" fill="url(#nx-main)"/>
+  <circle cx="32" cy="32" r="9" fill="url(#nx-glow)"/>
+</svg>

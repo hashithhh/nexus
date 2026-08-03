@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PIP_RETRIES=10 \
     POETRY_VIRTUALENVS_CREATE=false
 
 RUN apt-get update \
@@ -14,13 +16,22 @@ RUN apt-get update \
 
 WORKDIR /app
 
-# Install dependencies first for layer caching.
+# Install dependencies first for layer caching: this layer only rebuilds when
+# pyproject.toml changes, so source edits don't re-download every dependency.
 COPY apps/api/pyproject.toml apps/api/README.md ./
+RUN pip install --upgrade pip \
+    && python - <<'PY' > /tmp/requirements.txt
+import tomllib
+with open("pyproject.toml", "rb") as f:
+    print("\n".join(tomllib.load(f)["project"]["dependencies"]))
+PY
+RUN pip install -r /tmp/requirements.txt
+
 COPY apps/api/app ./app
 COPY apps/api/alembic ./alembic
 COPY apps/api/alembic.ini ./alembic.ini
 
-RUN pip install --upgrade pip && pip install .
+RUN pip install --no-deps .
 
 EXPOSE 8000
 

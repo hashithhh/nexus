@@ -112,3 +112,15 @@ logs/
 .turbo/
 .cache/
 *.local
+
+# Playwright
+apps/web/test-results/
+apps/web/playwright-report/
+
+# Unrelated project accidentally nested here once — keep it out
+OmniRoute/
+
+# The Python `lib/` rule above also matches the frontend source dir
+# apps/web/src/lib — re-include it (it is application code, not build output).
+!apps/web/src/lib/
+!apps/web/src/lib/**

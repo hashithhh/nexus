@@ -119,14 +119,49 @@ npm test
 
 # Backend only
 cd apps/api && pytest
+
+# Frontend end-to-end (Playwright, fully mocked backend)
+cd apps/web && npm run test:e2e
 ```
 
 ## Documentation
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - [`docs/ROADMAP.md`](docs/ROADMAP.md)
-- [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md)
+- [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) — auth, agents, sessions, documents, memory
+- [`docs/SSE_PROTOCOL.md`](docs/SSE_PROTOCOL.md) — streaming event schema (SSE v2)
+- [`docs/NEXUS_FRONTEND_SPEC.md`](docs/NEXUS_FRONTEND_SPEC.md) — frontend design system + architecture
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records
+
+## LLM provider keys
+
+The agents call an LLM provider over HTTP; set at least one key in `.env`
+(`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, or
+`TOGETHER_API_KEY`). Without a key, the pipeline still runs and streams
+its routing/retrieval/tool events, but the final completion returns a
+graceful `error` event instead of generated text. Embeddings fall back to
+a deterministic offline hash, so document ingestion and RAG work without
+any key.
+
+**Provider selection** is resolved in this order:
+
+1. `LLM_PROVIDER` if set — an explicit override (`openai` / `anthropic` /
+   `groq` / `together`).
+2. The model name — `claude…` → Anthropic, `gpt…`/`o1…` → OpenAI, an
+   explicit `groq`/`together` tag → that provider.
+3. The single configured API key — e.g. a Groq-only `.env` running
+   `DEFAULT_LLM_MODEL=llama-3.3-70b-versatile` routes to Groq even though
+   the model name carries no provider tag.
+
+So a minimal Groq setup is just:
+
+```dotenv
+GROQ_API_KEY=gsk_...
+DEFAULT_LLM_MODEL=llama-3.3-70b-versatile
+```
+
+If several keys are set and the model name is ambiguous, add
+`LLM_PROVIDER=groq` to be explicit.
 
 ## License
 Proprietary. All rights reserved.

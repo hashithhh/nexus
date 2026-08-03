@@ -1,0 +1,334 @@
+"""Causal attribution: which retrieved chunks actually caused which claims.
+
+Similarity alone answers "which chunk *looks* related to this sentence" — a
+chunk can score high simply by sharing vocabulary with the query while
+contributing nothing the answer relied on. This engine measures contribution
+instead, with a leave-one-out counterfactual over the retrieved set:
+
+    support(S)        groundedness of the claim given chunk set S
+    necessity(i)      support(S) - support(S \\ {i})   -> what is lost without i
+    sufficiency(i)    support({i})                    -> what i provides alone
+    causal_score(i)   blend of the two
+
+Necessity is the causal signal: a chunk whose content is duplicated elsewhere
+in the retrieved set scores near zero however similar it looks, because the
+claim survives its removal. Sufficiency keeps genuinely-redundant-but-real
+evidence from being erased entirely.
+
+``support`` blends IDF-weighted term coverage (IDF computed over the retrieved
+set, so boilerplate shared by every chunk carries little weight) with the
+maximum embedding similarity in the set. Both are deterministic, so a run can
+be re-measured and reproduce its numbers.
+
+Runs off the request path — see :mod:`app.attribution.scheduler`.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.attribution.claims import Claim, ClaimDecomposer
+from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.models.attribution import (
+    AttributionClaim,
+    AttributionEdge,
+    AttributionRetrieval,
+    AttributionRun,
+)
+from app.rag.embeddings.service import EmbeddingService
+
+logger = get_logger(__name__)
+
+# support() blend: lexical coverage carries most of the weight because it is
+# what actually shows a claim's specifics (numbers, names) came from a chunk;
+# embedding similarity catches paraphrase the term overlap misses.
+_COVERAGE_WEIGHT = 0.7
+_SEMANTIC_WEIGHT = 0.3
+
+# causal_score blend. Necessity leads — it is the counterfactual — while
+# sufficiency keeps duplicated-but-real evidence visible.
+_NECESSITY_WEIGHT = 0.6
+_SUFFICIENCY_WEIGHT = 0.4
+
+_STOPWORDS = frozenset(
+    [
+        "a",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "been",
+        "but",
+        "by",
+        "can",
+        "could",
+        "did",
+        "do",
+        "does",
+        "for",
+        "from",
+        "had",
+        "has",
+        "have",
+        "he",
+        "her",
+        "his",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "me",
+        "my",
+        "not",
+        "of",
+        "on",
+        "or",
+        "our",
+        "she",
+        "should",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "them",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "to",
+        "too",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "who",
+        "why",
+        "will",
+        "with",
+        "would",
+        "you",
+        "your",
+    ]
+)
+
+
+@dataclass(frozen=True)
+class ChunkContribution:
+    """One chunk's measured contribution to one claim."""
+
+    retrieval_id: object
+    necessity: float
+    sufficiency: float
+    causal_score: float
+
+
+@dataclass
+class ScoredClaim:
+    """A claim with its support and per-chunk causal contributions."""
+
+    claim: Claim
+    support: float
+    supported: bool
+    contributions: list[ChunkContribution] = field(default_factory=list)
+
+
+class CausalScorer:
+    """Pure scoring over a fixed candidate set — no DB, fully deterministic."""
+
+    def __init__(self, chunk_texts: list[str]) -> None:
+        self._chunk_terms = [self._terms(text) for text in chunk_texts]
+        self._default_idf = 1.0
+        self._idf = self._build_idf(self._chunk_terms)
+
+    def support(
+        self, claim_terms: set[str], indices: list[int], similarities: list[float]
+    ) -> float:
+        """Groundedness of a claim given the chunk subset ``indices``."""
+        if not indices:
+            return 0.0
+        coverage = self._coverage(claim_terms, indices)
+        semantic = max((similarities[i] for i in indices), default=0.0)
+        return _COVERAGE_WEIGHT * coverage + _SEMANTIC_WEIGHT * max(semantic, 0.0)
+
+    def contributions(
+        self, claim_terms: set[str], similarities: list[float]
+    ) -> tuple[float, list[tuple[float, float, float]]]:
+        """Full support plus (necessity, sufficiency, causal) per chunk."""
+        all_indices = list(range(len(self._chunk_terms)))
+        full = self.support(claim_terms, all_indices, similarities)
+
+        scored: list[tuple[float, float, float]] = []
+        for i in all_indices:
+            without = [j for j in all_indices if j != i]
+            necessity = max(full - self.support(claim_terms, without, similarities), 0.0)
+            sufficiency = self.support(claim_terms, [i], similarities)
+            causal = _NECESSITY_WEIGHT * necessity + _SUFFICIENCY_WEIGHT * sufficiency
+            scored.append((necessity, sufficiency, causal))
+        return full, scored
+
+    def _coverage(self, claim_terms: set[str], indices: list[int]) -> float:
+        """Share of the claim's IDF mass covered by the subset's vocabulary."""
+        if not claim_terms:
+            return 0.0
+        total = sum(self._idf.get(term, self._default_idf) for term in claim_terms)
+        if total == 0:
+            return 0.0
+        covered_vocab: set[str] = set()
+        for i in indices:
+            covered_vocab |= self._chunk_terms[i]
+        covered = sum(
+            self._idf.get(term, self._default_idf) for term in claim_terms if term in covered_vocab
+        )
+        return covered / total
+
+    def _build_idf(self, chunk_terms: list[set[str]]) -> dict[str, float]:
+        """IDF over the retrieved set: terms in every chunk discriminate nothing."""
+        n = len(chunk_terms)
+        self._default_idf = math.log(1 + n) if n else 1.0
+        idf: dict[str, float] = {}
+        vocabulary: set[str] = set()
+        for terms in chunk_terms:
+            vocabulary |= terms
+        for term in vocabulary:
+            df = sum(1 for terms in chunk_terms if term in terms)
+            idf[term] = math.log(1 + (n / df)) if df else self._default_idf
+        return idf
+
+    @staticmethod
+    def _terms(text: str) -> set[str]:
+        return {
+            token
+            for token in re.findall(r"[a-z0-9]+", text.lower())
+            if token not in _STOPWORDS and len(token) > 1
+        }
+
+
+class CausalAttributionEngine:
+    """Measures and persists claim -> chunk causal links for one run."""
+
+    def __init__(self, db: AsyncSession, embedding_service: EmbeddingService | None = None) -> None:
+        self.db = db
+        self.embedding_service = embedding_service or EmbeddingService()
+        self.decomposer = ClaimDecomposer()
+
+    async def analyze(self, run: AttributionRun) -> list[ScoredClaim]:
+        """Decompose the answer, measure causality, persist claims and edges."""
+        settings = get_settings()
+        retrievals = (
+            (
+                await self.db.execute(
+                    select(AttributionRetrieval)
+                    .where(AttributionRetrieval.run_id == run.id)
+                    .order_by(AttributionRetrieval.rank)
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        claims = self.decomposer.decompose(run.answer)
+        scored_claims: list[ScoredClaim] = []
+
+        if claims and retrievals:
+            scorer = CausalScorer([r.content for r in retrievals])
+            chunk_vectors = await self.embedding_service.embed_documents(
+                [r.content for r in retrievals]
+            )
+            for claim in claims:
+                claim_vector = await self.embedding_service.embed_query(claim.text)
+                similarities = [_cosine(claim_vector, v) for v in chunk_vectors]
+                claim_terms = CausalScorer._terms(claim.text)
+                support, per_chunk = scorer.contributions(claim_terms, similarities)
+
+                contributions = [
+                    ChunkContribution(
+                        retrieval_id=retrievals[i].id,
+                        necessity=necessity,
+                        sufficiency=sufficiency,
+                        causal_score=causal,
+                    )
+                    for i, (necessity, sufficiency, causal) in enumerate(per_chunk)
+                    if causal >= settings.attribution_edge_min_causal_score
+                ]
+                contributions.sort(key=lambda c: c.causal_score, reverse=True)
+                scored_claims.append(
+                    ScoredClaim(
+                        claim=claim,
+                        support=support,
+                        supported=support >= settings.attribution_support_threshold,
+                        contributions=contributions,
+                    )
+                )
+        else:
+            scored_claims = [
+                ScoredClaim(claim=claim, support=0.0, supported=False) for claim in claims
+            ]
+
+        await self._persist(run, scored_claims)
+        return scored_claims
+
+    async def _persist(self, run: AttributionRun, scored_claims: list[ScoredClaim]) -> None:
+        for scored in scored_claims:
+            row = AttributionClaim(
+                run_id=run.id,
+                claim_index=scored.claim.index,
+                text=scored.claim.text,
+                char_start=scored.claim.char_start,
+                char_end=scored.claim.char_end,
+                support_score=scored.support,
+                supported=scored.supported,
+            )
+            self.db.add(row)
+            await self.db.flush()
+            for rank, contribution in enumerate(scored.contributions):
+                self.db.add(
+                    AttributionEdge(
+                        claim_id=row.id,
+                        retrieval_id=contribution.retrieval_id,
+                        rank=rank,
+                        causal_score=contribution.causal_score,
+                        necessity=contribution.necessity,
+                        sufficiency=contribution.sufficiency,
+                    )
+                )
+
+        run.status = "completed"
+        run.completed_at = datetime.now(UTC)
+        await self.db.flush()
+
+        logger.info(
+            "attribution_analysis_complete",
+            run_id=str(run.id),
+            claims=len(scored_claims),
+            unsupported=sum(1 for s in scored_claims if not s.supported),
+        )
+
+
+def _cosine(left: list[float], right: list[float]) -> float:
+    dot = sum(a * b for a, b in zip(left, right, strict=False))
+    left_norm = math.sqrt(sum(a * a for a in left))
+    right_norm = math.sqrt(sum(b * b for b in right))
+    if left_norm == 0 or right_norm == 0:
+        return 0.0
+    return dot / (left_norm * right_norm)

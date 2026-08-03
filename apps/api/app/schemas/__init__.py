@@ -1,5 +1,6 @@
 """Pydantic v2 request/response schemas."""
 
+from app.schemas.agents import AgentQueryRequest, AgentQueryResponse
 from app.schemas.auth import (
     TokenPair,
     TokenResponse,
@@ -11,6 +12,8 @@ from app.schemas.auth import (
 from app.schemas.common import Message
 
 __all__ = [
+    "AgentQueryRequest",
+    "AgentQueryResponse",
     "Message",
     "TokenPair",
     "TokenResponse",
@@ -19,3 +22,4 @@ __all__ = [
     "UserRead",
     "UserUpdate",
 ]
+"""Pydantic schemas."""

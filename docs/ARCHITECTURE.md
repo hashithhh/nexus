@@ -53,8 +53,8 @@
 | 2 | `research` | tasks, plans, message bus |
 | 3 | `memory` | episodic / semantic / procedural / KG memory |
 | 4 | `rag` | ingestion, chunking, embeddings, hybrid retrieval, citations |
-| 5 | — | Frontend workspace, agent visualization |
-| 6 | `collab` | dynamic delegation, reputation, failure recovery |
+| 5 | `collab` | frontend workspace, agent visualization, sharing, live canvas sync |
+| 6 | `attribution` | causal attribution per claim, learned retrieval recalibration ([ADR-0004](adr/0004-causal-attribution.md)) |
 | 7 | `eval` | hallucination / retrieval / agent / cost / latency metrics |
 | 8 | `horizon` | goals, progress tracking, timeline memory |
 | 9 | `quantum` | Qiskit, QAOA, quantum retrieval/scheduling experiments |
@@ -67,6 +67,10 @@
 - **Security**: bcrypt password hashing, JWT access+refresh, RBAC roles, audit log.
 - **Resilience**: retry-with-backoff for I/O, circuit breakers for LLM providers.
 - **Migrations**: Alembic, versioned and reversible.
+- **Off-request-path work**: measurement and learning (attribution capture,
+  causal analysis, recalibration training) run as `asyncio` tasks on their own
+  DB sessions and swallow their own failures. A turn must never get slower, or
+  fail, because of work that only observes it.
 
 ## Data ownership
 

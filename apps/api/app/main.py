@@ -12,7 +12,19 @@ from contextlib import asynccontextmanager
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routers import auth, health
+from app.api.routers import (
+    agents,
+    attribution,
+    auth,
+    collab,
+    documents,
+    health,
+    memories,
+    memory_pipeline,
+    sessions,
+    workspaces,
+)
+from app.attribution.trainer import trainer
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
@@ -22,7 +34,7 @@ from app.core.observability import (
     configure_otel,
 )
 from app.db.redis import close_redis, get_redis
-from app.db.session import dispose_engine
+from app.db.session import create_database_schema, dispose_engine
 
 
 @asynccontextmanager
@@ -33,6 +45,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger = get_logger("app.lifespan")
     logger.info("startup", env=settings.env, app=app.title)
 
+    try:
+        await create_database_schema()
+        logger.info("database_schema_ready")
+    except Exception as e:
+        logger.exception("database_schema_initialization_failed", error=str(e))
+        raise
+
     # Warm the Redis connection so connection errors surface early.
     try:
         await get_redis().ping()
@@ -40,10 +59,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception as e:
         logger.warning("redis_unavailable_at_startup", error=str(e))
 
+    # Phase 6: periodic recalibration training. Writes weight sets only —
+    # applying them to live ranking is the separate recalibration_enabled flag.
+    trainer.start()
+
     try:
         yield
     finally:
         logger.info("shutdown_begin")
+        await trainer.stop()
         await close_redis()
         await dispose_engine()
         logger.info("shutdown_complete")
@@ -77,6 +101,14 @@ def create_app() -> FastAPI:
     # --- Routers ---
     api_router = APIRouter(prefix=settings.api_v1_prefix)
     api_router.include_router(auth.router)
+    api_router.include_router(agents.router)
+    api_router.include_router(documents.router)
+    api_router.include_router(memories.router)
+    api_router.include_router(sessions.router)
+    api_router.include_router(memory_pipeline.router)
+    api_router.include_router(workspaces.router)
+    api_router.include_router(collab.router)
+    api_router.include_router(attribution.router)
     app.include_router(health.router)
     app.include_router(api_router)
 

@@ -1,0 +1,329 @@
+import type { Page } from "@playwright/test";
+
+/**
+ * Backend mocks. The app calls the API origin directly
+ * (NEXT_PUBLIC_API_URL, default http://localhost:8000), so routes match
+ * on the /api/v1 path across any host.
+ */
+
+export const USER = {
+  id: "u-1",
+  email: "test@nexus.ai",
+  full_name: "Test Researcher",
+  role: "researcher",
+  is_active: true,
+  created_at: "2026-01-01T00:00:00Z",
+  last_login_at: null,
+};
+
+const TOKENS = {
+  access_token: "e2e-access",
+  refresh_token: "e2e-refresh",
+  token_type: "bearer",
+  expires_in: 3600,
+  user: USER,
+};
+
+const MEMORIES = [
+  {
+    id: "m-1",
+    owner_id: "u-1",
+    memory_type: "fact",
+    content: "The user is researching multi-agent memory systems.",
+    memory_metadata: { importance: 0.9, tags: ["research"] },
+    embedding_model: "text-embedding-3-small",
+    embedding_dimension: 1536,
+    last_accessed_at: null,
+    created_at: "2026-07-01T10:00:00Z",
+    updated_at: "2026-07-01T10:00:00Z",
+  },
+  {
+    id: "m-2",
+    owner_id: "u-1",
+    memory_type: "preference",
+    content: "Prefers concise answers with citations.",
+    memory_metadata: { importance: 0.7 },
+    embedding_model: "text-embedding-3-small",
+    embedding_dimension: 1536,
+    last_accessed_at: null,
+    created_at: "2026-07-02T10:00:00Z",
+    updated_at: "2026-07-02T10:00:00Z",
+  },
+];
+
+const DOCUMENT = {
+  id: "d-1",
+  filename: "memory-survey.pdf",
+  content_type: "application/pdf",
+  checksum: "abc",
+  doc_metadata: {},
+  text_preview: "A survey of memory architectures…",
+  created_at: "2026-07-05T10:00:00Z",
+  updated_at: "2026-07-05T10:00:00Z",
+  chunks: [
+    {
+      id: "c-1",
+      chunk_index: 0,
+      text: "Agents share one memory substrate, so context compounds.",
+      token_count: 12,
+      start_char: 0,
+      end_char: 60,
+      chunk_metadata: {},
+    },
+  ],
+};
+
+/** SSE body exercising the full v2 event protocol. */
+const STREAM_BODY = [
+  'event: meta\ndata: {"agent_name":"ResearchAgent","model_used":"gpt-4o"}',
+  'event: thinking\ndata: {"text":"Comparing retrieval strategies."}',
+  'event: tool_call\ndata: {"id":"t1","tool":"vector_search","input":{"query":"memory systems"}}',
+  'event: tool_result\ndata: {"id":"t1","output":{"hits":3},"duration_ms":420}',
+  'event: source\ndata: {"source":{"index":1,"kind":"document","document_id":"d-1","chunk_id":"c-1","filename":"memory-survey.pdf","text":"Agents share one memory substrate.","score":0.87}}',
+  'event: delta\ndata: {"text":"Multi-agent memory works best "}',
+  'event: delta\ndata: {"text":"with a shared substrate [1]."}',
+  'event: done\ndata: {"usage":{"total_tokens":128}}',
+  "",
+].join("\n\n");
+
+interface MockWorkspace {
+  id: string;
+  name: string;
+  description: string | null;
+  owner_id: string;
+  created_at: string;
+  updated_at: string;
+  my_role: "owner" | "admin" | "member" | "viewer";
+  member_count: number;
+}
+
+interface MockMember {
+  user_id: string;
+  email: string;
+  full_name: string | null;
+  role: "owner" | "admin" | "member" | "viewer";
+  joined_at: string;
+}
+
+/** Per-test in-memory workspace state so collaboration flows are stateful. */
+function createWorkspaceState() {
+  const workspaces: MockWorkspace[] = [];
+  const members: Record<string, MockMember[]> = {};
+  const sharedSessions: Record<
+    string,
+    { id: string; title: string; workspace_id: string; pinned: boolean; created_at: string; updated_at: string }[]
+  > = {};
+  const sharedMemories: Record<string, unknown[]> = {};
+  let seq = 0;
+  return { workspaces, members, sharedSessions, sharedMemories, nextId: () => `ws-${++seq}` };
+}
+
+export async function mockApi(page: Page) {
+  const state = createWorkspaceState();
+
+  // Mock the collaboration WebSocket: on connect, deliver a presence_state
+  // frame so the client shows "connected" without a real server.
+  await page.routeWebSocket(/\/api\/v1\/ws\/workspaces\//, (ws) => {
+    ws.onMessage(() => {
+      /* ignore client typing frames */
+    });
+    ws.send(
+      JSON.stringify({
+        type: "presence_state",
+        payload: {
+          users: [{ id: USER.id, email: USER.email, name: USER.full_name, role: "owner" }],
+        },
+        user: null,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  });
+
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.replace(/^\/api\/v1/, "");
+    const method = route.request().method();
+    const json = (status: number, body: unknown) =>
+      route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+    const now = new Date().toISOString();
+
+    // ---- Workspaces (stateful) -------------------------------------------
+    if (path === "/workspaces" && method === "POST") {
+      const body = route.request().postDataJSON() as { name: string; description?: string };
+      const ws: MockWorkspace = {
+        id: state.nextId(),
+        name: body.name,
+        description: body.description ?? null,
+        owner_id: USER.id,
+        created_at: now,
+        updated_at: now,
+        my_role: "owner",
+        member_count: 1,
+      };
+      state.workspaces.push(ws);
+      state.members[ws.id] = [
+        { user_id: USER.id, email: USER.email, full_name: USER.full_name, role: "owner", joined_at: now },
+      ];
+      state.sharedSessions[ws.id] = [];
+      state.sharedMemories[ws.id] = [];
+      return json(201, ws);
+    }
+    if (path === "/workspaces" && method === "GET") {
+      return json(200, state.workspaces);
+    }
+    const wsIdMatch = path.match(/^\/workspaces\/([^/]+)$/);
+    if (wsIdMatch && method === "PATCH") {
+      const ws = state.workspaces.find((w) => w.id === wsIdMatch[1]);
+      if (!ws) return json(404, { error: { code: "not_found", message: path } });
+      const body = route.request().postDataJSON() as { name?: string };
+      if (body.name) ws.name = body.name;
+      return json(200, ws);
+    }
+    if (wsIdMatch && method === "DELETE") {
+      const idx = state.workspaces.findIndex((w) => w.id === wsIdMatch[1]);
+      if (idx >= 0) state.workspaces.splice(idx, 1);
+      return json(200, { message: "Workspace deleted" });
+    }
+    const membersMatch = path.match(/^\/workspaces\/([^/]+)\/members$/);
+    if (membersMatch && method === "GET") {
+      return json(200, state.members[membersMatch[1]] ?? []);
+    }
+    if (membersMatch && method === "POST") {
+      const body = route.request().postDataJSON() as { email: string; role: MockMember["role"] };
+      const member: MockMember = {
+        user_id: `member-${body.email}`,
+        email: body.email,
+        full_name: body.email.split("@")[0],
+        role: body.role,
+        joined_at: now,
+      };
+      state.members[membersMatch[1]].push(member);
+      const ws = state.workspaces.find((w) => w.id === membersMatch[1]);
+      if (ws) ws.member_count = state.members[membersMatch[1]].length;
+      return json(201, member);
+    }
+    const memberMatch = path.match(/^\/workspaces\/([^/]+)\/members\/([^/]+)$/);
+    if (memberMatch && method === "PATCH") {
+      const body = route.request().postDataJSON() as { role: MockMember["role"] };
+      const list = state.members[memberMatch[1]] ?? [];
+      const m = list.find((x) => x.user_id === memberMatch[2]);
+      if (m) m.role = body.role;
+      return json(200, m ?? {});
+    }
+    if (memberMatch && method === "DELETE") {
+      const list = state.members[memberMatch[1]] ?? [];
+      const idx = list.findIndex((x) => x.user_id === memberMatch[2]);
+      if (idx >= 0) list.splice(idx, 1);
+      return json(200, { message: "Member removed" });
+    }
+    const wsSessionsMatch = path.match(/^\/workspaces\/([^/]+)\/sessions$/);
+    if (wsSessionsMatch && method === "GET") {
+      const items = state.sharedSessions[wsSessionsMatch[1]] ?? [];
+      return json(200, { items, total: items.length, limit: 100, offset: 0 });
+    }
+    const wsMemoriesMatch = path.match(/^\/workspaces\/([^/]+)\/memories$/);
+    if (wsMemoriesMatch && method === "GET") {
+      const items = state.sharedMemories[wsMemoriesMatch[1]] ?? [];
+      return json(200, { items, total: items.length, limit: 50, offset: 0 });
+    }
+
+    // Sharing a session into a workspace.
+    const sessionShareMatch = path.match(/^\/sessions\/([^/]+)$/);
+    if (sessionShareMatch && method === "PATCH") {
+      const body = route.request().postDataJSON() as { workspace_id?: string | null };
+      if (body.workspace_id) {
+        state.sharedSessions[body.workspace_id]?.push({
+          id: sessionShareMatch[1],
+          title: "Shared conversation",
+          workspace_id: body.workspace_id,
+          pinned: false,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+      return json(200, {
+        id: sessionShareMatch[1],
+        title: "Shared conversation",
+        pinned: false,
+        workspace_id: body.workspace_id ?? null,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+    const sharedMemoryMatch = path.match(/^\/memories\/([^/]+)$/);
+    if (sharedMemoryMatch && method === "PATCH") {
+      const body = route.request().postDataJSON() as { workspace_id?: string | null };
+      const mem = { ...MEMORIES[0], id: sharedMemoryMatch[1], workspace_id: body.workspace_id ?? null };
+      if (body.workspace_id) state.sharedMemories[body.workspace_id]?.push(mem);
+      return json(200, mem);
+    }
+
+    if (path === "/auth/login" && method === "POST") {
+      const body = route.request().postDataJSON() as { password?: string };
+      if (body?.password === "wrong-password") {
+        return json(401, {
+          error: { code: "invalid_credentials", message: "Invalid email or password" },
+        });
+      }
+      return json(200, TOKENS);
+    }
+    if (path === "/auth/me") return json(200, USER);
+    if (path === "/auth/refresh") return json(200, TOKENS);
+    if (path === "/auth/logout") return json(200, { message: "ok" });
+
+    if (path === "/agents/query/stream") {
+      return route.fulfill({
+        status: 200,
+        contentType: "text/event-stream",
+        body: STREAM_BODY,
+      });
+    }
+
+    if (path === "/memories" && method === "GET") {
+      return json(200, { items: MEMORIES, total: MEMORIES.length, limit: 200, offset: 0 });
+    }
+    if (path === "/memories/search") {
+      return json(200, {
+        query: "x",
+        results: [{ memory: MEMORIES[0], score: 0.91 }],
+      });
+    }
+    if (path.startsWith("/memories/") && method === "DELETE") {
+      return json(200, { message: "deleted" });
+    }
+
+    if (path === "/documents/upload") {
+      return json(201, {
+        document: DOCUMENT,
+        chunk_count: 1,
+        embedding_model: "text-embedding-3-small",
+        embedding_dimension: 1536,
+      });
+    }
+    if (path === `/documents/${DOCUMENT.id}` && method === "GET") {
+      return json(200, DOCUMENT);
+    }
+    if (path.startsWith("/documents/") && method === "DELETE") {
+      return json(200, { message: "deleted" });
+    }
+    if (path === "/documents/search") return json(200, { query: "", results: [] });
+
+    // Sessions / documents list APIs don't exist yet — the app must fall
+    // back to local persistence when it sees 404s.
+    if (path === "/sessions" || path === "/documents") {
+      return json(404, { error: { code: "not_found", message: "Not implemented" } });
+    }
+
+    if (path === "/health") return json(200, { message: "ok" });
+
+    return json(404, { error: { code: "not_found", message: path } });
+  });
+}
+
+export async function login(page: Page) {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(USER.email);
+  await page.getByLabel("Password").fill("correct-horse");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.waitForURL("**/chat");
+}

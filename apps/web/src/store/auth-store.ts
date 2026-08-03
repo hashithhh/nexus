@@ -63,7 +63,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   login: async (payload: UserLogin) => {
     set({ isLoading: true, error: null });
     try {
-      const data = await api.post<TokenResponse>("/api/v1/auth/login", payload);
+      const data = await api.post<TokenResponse>("/api/v1/auth/login", payload, {
+        noAuth: true,
+      });
       persistTokens(data.access_token, data.refresh_token);
       set({
         user: data.user,
@@ -117,8 +119,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accessToken: data.access_token,
         refreshToken: data.refresh_token,
       });
-    } catch {
-      get().logout();
+    } catch (err) {
+      // Only an explicit rejection of the refresh token ends the session.
+      // Network failures or server errors must not log the user out.
+      if (
+        err instanceof ApiClientError &&
+        (err.status === 401 || err.status === 403)
+      ) {
+        get().logout();
+      }
     }
   },
 
@@ -128,9 +137,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     try {
       const user = await api.get<UserRead>("/api/v1/auth/me");
       set({ user });
-    } catch {
-      // Token is likely expired; try refresh.
-      await get().refreshTokens();
+    } catch (err) {
+      // Refresh only when the token is actually expired (401); transient
+      // API downtime keeps the session intact.
+      if (err instanceof ApiClientError && err.status === 401) {
+        await get().refreshTokens();
+      }
     }
   },
 

@@ -3,9 +3,16 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_serializer,
+    field_validator,
+)
 
 from app.core.config import get_settings
 from app.models.user import UserRole
@@ -50,6 +57,14 @@ class UserRead(BaseModel):
     is_active: bool
     created_at: datetime
     last_login_at: datetime | None
+
+    @field_serializer("created_at", "last_login_at")
+    def _pin_utc(self, value: datetime | None) -> datetime | None:
+        # SQLite returns naive datetimes; without tzinfo the browser parses
+        # them as local time and timestamps drift by the UTC offset.
+        if value is not None and value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        return value
 
 
 class TokenResponse(BaseModel):

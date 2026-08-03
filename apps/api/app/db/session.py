@@ -24,13 +24,18 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 def _build_engine() -> AsyncEngine:
     settings = get_settings()
+    engine_kwargs = {
+        "echo": settings.database_echo,
+        "pool_pre_ping": True,
+        "future": True,
+    }
+    if not settings.uses_sqlite:
+        engine_kwargs["pool_size"] = settings.database_pool_size
+        engine_kwargs["max_overflow"] = settings.database_max_overflow
+
     return create_async_engine(
         settings.effective_database_url,
-        echo=settings.database_echo,
-        pool_pre_ping=True,
-        pool_size=settings.database_pool_size,
-        max_overflow=settings.database_max_overflow,
-        future=True,
+        **engine_kwargs,
     )
 
 
@@ -76,3 +81,19 @@ async def dispose_engine() -> None:
     if _engine is not None:
         await _engine.dispose()
         _engine = None
+
+
+async def create_database_schema() -> None:
+    """Create tables for local SQLite development.
+
+    PostgreSQL environments should use Alembic migrations instead.
+    """
+    settings = get_settings()
+    if not settings.uses_sqlite or settings.is_prod:
+        return
+
+    import app.models  # noqa: F401
+    from app.db.base import Base
+
+    async with get_engine().begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)

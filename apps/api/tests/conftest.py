@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import (
 os.environ.setdefault("ENV", "test")
 os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-use-32chars")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 
 import app.models  # noqa: F401  (registers all models on Base.metadata)
 from app.db.base import Base

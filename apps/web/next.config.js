@@ -1,7 +1,10 @@
+const path = require("path");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: [],
+  outputFileTracingRoot: path.join(__dirname, "../.."),
   async rewrites() {
     return [
       {

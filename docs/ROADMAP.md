@@ -1,16 +1,49 @@
 # Roadmap
 
-| Phase | Theme | Exit criteria |
-|-------|-------|---------------|
-| 1 | Foundation | User can sign in and reach a dashboard |
-| 2 | Core AI Platform | Agents collaborate on a research task |
-| 3 | Memory System | Agents persist and reuse prior work |
-| 4 | Advanced RAG | Fact-grounded retrieval with citations |
-| 5 | Research Workspace | Visual task canvas + agent graph |
-| 6 | Multi-Agent Collaboration | Autonomous delegating teams |
-| 7 | Evaluation Engine | Measurable quality across metrics |
-| 8 | Long-Horizon Execution | Day/week-long goals with progress tracking |
-| 9 | Quantum Research Engine | Qiskit/QAOA experiments |
-| 10 | Platform Scale | Plugins, SDK, marketplace, governance |
+| Phase | Theme | Exit criteria | Status |
+|-------|-------|---------------|--------|
+| 1 | Foundation | User can sign in and reach a dashboard | Shipped |
+| 2 | Core AI Platform | Agents collaborate on a research task | Shipped |
+| 3 | Memory System | Agents persist and reuse prior work | Shipped |
+| 4 | Advanced RAG | Fact-grounded retrieval with citations | Shipped |
+| 5 | Research Workspace | Visual task canvas, agent graph, workspace sharing | Shipped |
+| 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Partial — 2/4 milestones |
+| — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
+| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Not started |
+| 8 | Plugin Ecosystem | Plugin SDK, sandboxed execution, secure API layer, plugin registry, developer onboarding, example plugins | Not started |
+| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Not started |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
+
+## Phase 6 milestone status
+
+Phase 6 tracks four milestones (see [ADR-0004](adr/0004-causal-attribution.md)):
+
+| Milestone | Status | Evidence |
+|---|---|---|
+| 1. Causal Attribution Trace | Shipped | `app/attribution/{capture,engine,claims}.py`, `routers/attribution.py`, `attribution-panel.tsx` |
+| 2. Self-Recalibrating Retrieval Ranker | Shipped | `recalibration.py`, `ranker.py`, `trainer.py`. Cold start via `recalibration_min_samples` + empirical-Bayes prior shrinkage. Hysteresis: a challenger is fit on a train split and promoted only if it beats the incumbent on held-out loss by `recalibration_promotion_margin`; rejected sets are still versioned. Tested in `test_recalibration.py`. |
+| 3. Reasoning Chain Replay | Shipped | `replay.py`, `POST /attribution/{message_id}/replay`, replay diff in `attribution-panel.tsx`. Deterministic and LLM-free — re-scores stored chunks, never re-retrieves. Exposed as API + UI rather than the sketched `nexus run verify` CLI, since the repo has no CLI surface. |
+| 4. Benchmark & Publish | Harness shipped; no production numbers yet | `benchmark.py`, `GET /attribution/recalibration/benchmark`, [PHASE6_BENCHMARK.md](PHASE6_BENCHMARK.md). Harness behaviour verified on synthetic runs. Real before/after figures need live traffic with a promoted weight set — the results table is deliberately empty rather than filled with invented numbers. |
+
+Phase 6's code is complete. What remains is empirical: run the benchmark
+against real traffic and record the numbers in
+[PHASE6_BENCHMARK.md](PHASE6_BENCHMARK.md). Until that table has entries, the
+claim "recalibration improves retrieval" rests on construction and synthetic
+tests, not on production evidence.
+
+## Note on phase numbering
+
+Phase 6 was originally scoped as *Multi-Agent Collaboration*. What was actually
+built under that number is causal attribution and self-recalibrating retrieval
+(see [ADR-0004](adr/0004-causal-attribution.md)); the `attribution` module and
+its migrations carry "Phase 6" throughout. Autonomous delegating teams remain
+unbuilt and are listed unnumbered above rather than quietly dropped — renumber
+them when they are scheduled.
+
+Phases 7-10 were reworked on 2026-08-03 to match the maintainer's
+portfolio-level checklist (Horizon Features / Plugin Ecosystem /
+Governance+Production), replacing an earlier draft that had Evaluation
+Engine, Long-Horizon Execution, and a Quantum Research Engine phase. Those
+three ideas weren't started and had no code or ADR backing them, so they were
+dropped rather than merged in; revisit if they come back into scope.
