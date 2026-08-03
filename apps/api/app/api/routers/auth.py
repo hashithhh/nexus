@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser
+from app.core.ratelimit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -26,6 +27,9 @@ router = APIRouter(prefix="/auth", tags=["auth"])
     "/register",
     response_model=TokenResponse,
     status_code=status.HTTP_201_CREATED,
+    # Credential endpoints are throttled to blunt online guessing and signup
+    # floods. Counted per IP here, since there is no user yet.
+    dependencies=[rate_limit("auth")],
 )
 async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)) -> TokenResponse:
     """Create a new user account and immediately issue tokens."""
@@ -41,7 +45,7 @@ async def register(payload: UserCreate, db: AsyncSession = Depends(get_db)) -> T
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[rate_limit("auth")])
 async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)) -> TokenResponse:
     """Authenticate and return access + refresh tokens."""
     service = AuthService(db)

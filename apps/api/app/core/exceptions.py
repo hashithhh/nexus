@@ -22,6 +22,9 @@ class AppError(Exception):
 
     status_code: int = status.HTTP_400_BAD_REQUEST
     code: str = "app_error"
+    #: Response headers the error needs carried through, e.g. Retry-After on a
+    #: 429. Subclasses set this per instance; most errors never need it.
+    headers: dict[str, str] | None = None
 
     def __init__(self, message: str, *, code: str | None = None, **details: Any) -> None:
         super().__init__(message)
@@ -56,10 +59,18 @@ class ValidationError(AppError):
     code = "validation_error"
 
 
-def _error_response(status_code: int, code: str, message: str, **extra: Any) -> JSONResponse:
+def _error_response(
+    status_code: int,
+    code: str,
+    message: str,
+    *,
+    headers: dict[str, str] | None = None,
+    **extra: Any,
+) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
         content=jsonable_encoder({"error": {"code": code, "message": message, **extra}}),
+        headers=headers,
     )
 
 
@@ -71,7 +82,13 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
         details=exc.details,
         path=str(request.url.path),
     )
-    return _error_response(exc.status_code, exc.code, exc.message, details=exc.details)
+    return _error_response(
+        exc.status_code,
+        exc.code,
+        exc.message,
+        headers=exc.headers,
+        details=exc.details,
+    )
 
 
 async def validation_exception_handler(

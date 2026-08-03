@@ -10,6 +10,7 @@ silently would leave ranking frozen at Phase 3 with no signal.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import uuid
 
 import pytest
@@ -87,6 +88,17 @@ async def _seed_measured_run(db, outcomes: list[tuple[float, float, bool]]) -> N
     await db.flush()
 
 
+@contextlib.asynccontextmanager
+async def _always_leader(_name: str, **_kwargs):
+    """Stand-in for the cluster leader lock that always elects this replica."""
+    yield True
+
+
+@contextlib.asynccontextmanager
+async def _never_leader(_name: str, **_kwargs):
+    yield False
+
+
 MIXED_OUTCOMES = [
     (0.9, 0.9, True),
     (0.1, 0.1, False),
@@ -157,6 +169,9 @@ async def test_trainer_loop_survives_a_failing_round(monkeypatch) -> None:
 
     monkeypatch.setattr(trainer_module, "train_once", exploding_train)
     monkeypatch.setattr(RecalibrationTrainer, "_interval_seconds", staticmethod(lambda: 0.0))
+    # Win the leader lock unconditionally: with no Redis in tests the real
+    # lock fails closed, and this loop would spin without ever training.
+    monkeypatch.setattr(trainer_module, "elected", _always_leader)
 
     trainer = RecalibrationTrainer()
     try:
@@ -315,4 +330,39 @@ async def test_train_endpoint_reports_a_rejected_promotion(client, db_session, m
         assert status["active_weights"]["version"] == 1, "still the first weights"
     finally:
         monkeypatch.delenv("RECALIBRATION_MIN_SAMPLES", raising=False)
+        reset_settings_cache()
+
+
+@pytest.mark.asyncio
+async def test_only_the_leader_replica_trains(monkeypatch) -> None:
+    """Phase 6 left this as a runbook step; Phase 7 makes it structural.
+
+    Every replica runs the loop, so without a cluster-wide lock N replicas
+    train N times on the same data.
+    """
+    monkeypatch.setenv("RECALIBRATION_TRAINING_ENABLED", "true")
+    reset_settings_cache()
+
+    trained = 0
+    ticked = asyncio.Event()
+
+    async def counting_train() -> None:
+        nonlocal trained
+        trained += 1
+        ticked.set()
+
+    monkeypatch.setattr(trainer_module, "train_once", counting_train)
+    monkeypatch.setattr(RecalibrationTrainer, "_interval_seconds", staticmethod(lambda: 0.0))
+    monkeypatch.setattr(trainer_module, "elected", _never_leader)
+
+    follower = RecalibrationTrainer()
+    try:
+        assert follower.start() is True
+        # Give the loop room to tick several times without ever training.
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(ticked.wait(), timeout=0.3)
+        assert trained == 0, "a follower replica must never train"
+    finally:
+        await follower.stop()
+        monkeypatch.delenv("RECALIBRATION_TRAINING_ENABLED", raising=False)
         reset_settings_cache()

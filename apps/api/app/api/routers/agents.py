@@ -22,6 +22,7 @@ from app.agents.manager import ManagerAgent
 from app.api.deps import CurrentUser, member_workspace_ids
 from app.attribution.scheduler import schedule_capture
 from app.core.logging import get_logger
+from app.core.ratelimit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.agents import AgentQueryRequest, AgentQueryResponse
@@ -39,7 +40,13 @@ def _history_dicts(payload: AgentQueryRequest) -> list[dict[str, str]] | None:
     return [{"role": turn.role, "content": turn.content} for turn in payload.history]
 
 
-@router.post("/query", response_model=AgentQueryResponse)
+@router.post(
+    "/query",
+    response_model=AgentQueryResponse,
+    # Every call here spends model tokens, so it gets the tightest budget in
+    # the app — this is the limit that actually protects the bill.
+    dependencies=[rate_limit("agent")],
+)
 async def query_agents(
     payload: AgentQueryRequest,
     current_user: User = CurrentUser,
@@ -77,7 +84,7 @@ async def query_agents(
     )
 
 
-@router.post("/query/stream")
+@router.post("/query/stream", dependencies=[rate_limit("agent")])
 async def query_agents_stream(
     payload: AgentQueryRequest,
     current_user: User = CurrentUser,

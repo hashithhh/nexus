@@ -24,6 +24,12 @@ from sqlalchemy.ext.asyncio import (
 os.environ.setdefault("ENV", "test")
 os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production-use-32chars")
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+# No Redis runs in CI, and the Redis-backed features all degrade gracefully
+# rather than failing — which means they degrade by *timing out* first. Left
+# on, that silently adds a connection timeout per breaker cooldown to the whole
+# suite. Tests that actually exercise them opt in and inject a fake client.
+os.environ.setdefault("CACHE_ENABLED", "false")
+os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 
 import app.models  # noqa: F401  (registers all models on Base.metadata)

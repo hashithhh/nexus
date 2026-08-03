@@ -35,6 +35,36 @@ Every error response uses the same shape:
 | 422  | `validation_error`  | Request body failed validation       |
 | 500  | `internal_error`    | Unhandled server error               |
 
+## Rate limiting (Phase 7)
+
+Requests are counted per identity in fixed one-minute windows — per user id
+when a valid access token is present, otherwise per client IP. Three budgets:
+
+| Bucket | Routes | Default / min | Setting |
+|---|---|---|---|
+| `agent` | `POST /agents/query`, `/agents/query/stream` | 20 | `RATE_LIMIT_AGENT_PER_MINUTE` |
+| `auth` | `POST /auth/register`, `/auth/login` | 10 | `RATE_LIMIT_AUTH_PER_MINUTE` |
+| `default` | everything else opted in | 120 | `RATE_LIMIT_PER_MINUTE` |
+
+Exceeding a budget returns **429** with a `Retry-After` header:
+
+```json
+{ "error": { "code": "rate_limited", "message": "Too many requests. Please slow down.",
+             "details": { "retry_after": 34, "limit": 20 } } }
+```
+
+Two operational properties worth knowing:
+
+- **Fails open.** If Redis is unreachable the limiter allows the request rather
+  than failing it — a limiter that takes the API down has made availability
+  worse than having none.
+- **Circuit-broken.** After a Redis failure the limiter stops trying for 30s.
+  Without this, an outage would add a connection timeout to *every* request.
+  The cost of an outage is therefore one slow request per cooldown, not per
+  request, and limits are not enforced during that window.
+
+Set `RATE_LIMIT_ENABLED=false` to disable entirely.
+
 ## Auth
 
 ### `POST /api/v1/auth/register`

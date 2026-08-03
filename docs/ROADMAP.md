@@ -7,9 +7,9 @@
 | 3 | Memory System | Agents persist and reuse prior work | Shipped |
 | 4 | Advanced RAG | Fact-grounded retrieval with citations | Shipped |
 | 5 | Research Workspace | Visual task canvas, agent graph, workspace sharing | Shipped |
-| 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Partial — 2/4 milestones |
+| 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Code shipped (4/4); benchmark unrun |
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
-| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Not started |
+| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
 | 8 | Plugin Ecosystem | Plugin SDK, sandboxed execution, secure API layer, plugin registry, developer onboarding, example plugins | Not started |
 | 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Not started |
 
@@ -31,6 +31,27 @@ against real traffic and record the numbers in
 [PHASE6_BENCHMARK.md](PHASE6_BENCHMARK.md). Until that table has entries, the
 claim "recalibration improves retrieval" rests on construction and synthetic
 tests, not on production evidence.
+
+## Phase 7 delivery notes
+
+| Item | Where |
+|---|---|
+| Rate limiting | `app/core/ratelimit.py` — per-user/IP, fail-open, circuit-broken |
+| Caching | `app/core/cache.py` — shared Redis tier behind the in-process embedding LRU |
+| API integrations layer | `app/integrations/connector.py` — timeouts, method-aware retries, per-provider breaker |
+| Load balancing | `app/core/leader.py` — cluster leader lock; removes the Phase 6 "one worker only" runbook step |
+| Plugin/tool-runtime decision | [ADR-0005](adr/0005-plugin-tool-runtime.md) — WASM default, remote HTTP second, in-process first-party only |
+| Tool marketplace design | [ADR-0006](adr/0006-tool-marketplace.md) — curated registry, pinned versions, per-host capabilities |
+
+Carry forward into Phase 8:
+
+- **ADR-0006's decisions were chosen to be reversible**, not to be permanently
+  right — curated can open up later, an open registry cannot be closed. Two
+  points remain genuinely unknown (review throughput, and whether read/write is
+  the right capability axis); both need real submissions to settle.
+- **Load balancing is application-level only.** The app is now safe to run as
+  multiple replicas; no LB, ingress, or autoscaling configuration ships with
+  it, and `DEPLOYMENT.md` describes a single-instance topology.
 
 ## Note on phase numbering
 

@@ -157,6 +157,26 @@ class Settings(BaseSettings):
     # stays with the existing hybrid + rerank blend.
     recalibration_blend_weight: float = 0.5
 
+    # --- Shared cache (Phase 7) ---
+    # Redis tier behind the in-process caches. Matters under a load balancer:
+    # a per-process cache's hit rate degrades as replicas are added, since each
+    # one recomputes what its siblings already have.
+    cache_enabled: bool = True
+    # Embeddings are deterministic for a given (model, text), so this can be
+    # long. Bumping the model changes the key, so stale vectors are impossible.
+    embedding_cache_ttl_seconds: int = 7 * 24 * 3600
+
+    # --- Rate limiting (Phase 7) ---
+    # Counted per authenticated user, falling back to client IP. Redis-backed
+    # and fail-open: if Redis is unreachable the limiter lets traffic through
+    # rather than taking the API down with it.
+    rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = 120
+    # Agent queries cost model calls, so they get their own much tighter budget.
+    rate_limit_agent_per_minute: int = 20
+    # Credential endpoints are limited to blunt online guessing, not for load.
+    rate_limit_auth_per_minute: int = 10
+
     # --- Observability ---
     otel_exporter_otlp_endpoint: str | None = None
     otel_service_name: str = "research-api"

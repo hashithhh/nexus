@@ -16,11 +16,15 @@ properties matter:
   the separate ``recalibration_enabled`` switch, so running the trainer on a
   deployment that has not opted in changes no user-visible behaviour.
 
-Known limitation: the loop is per-process, so running the API with
-``API_WORKERS > 1`` trains once per worker. Rounds are independent and the
-newest version wins, so the result stays correct, but the work is duplicated —
-set ``RECALIBRATION_TRAINING_ENABLED=false`` on all but one worker, or trigger
-training through the admin endpoint instead.
+Every replica runs the loop, but only one trains per tick: the round is taken
+under a cluster-wide leader lock (:mod:`app.core.leader`). Phase 6 shipped this
+as a runbook step — "disable training on all but one worker" — which does not
+survive autoscaling. Now ``API_WORKERS > 1`` and multiple replicas are both
+safe with no per-instance configuration.
+
+If Redis is unreachable the lock fails *closed* and no replica trains. That is
+the deliberate direction: a delayed training round costs nothing, while every
+replica assuming leadership is the stampede the lock exists to prevent.
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ import contextlib
 
 from app.attribution.recalibration import RecalibrationLearner, TrainingResult
 from app.core.config import get_settings
+from app.core.leader import elected
 from app.core.logging import get_logger
 from app.db.session import get_session_factory
 
@@ -38,6 +43,12 @@ logger = get_logger(__name__)
 # Floor on the configured interval. A misconfigured zero would otherwise spin
 # the loop continuously and retrain against unchanged data.
 _MIN_INTERVAL_SECONDS = 60.0
+
+# Cluster-wide lock so replicas do not all train the same data.
+_TRAINING_LOCK = "recalibration-training"
+# Held past the tick interval: a round that outruns its lease would let a
+# second replica start training while the first is still going.
+_LOCK_GRACE_SECONDS = 300
 
 
 async def train_once() -> TrainingResult:
@@ -95,9 +106,18 @@ class RecalibrationTrainer:
         cannot hammer training on every restart.
         """
         while True:
-            await asyncio.sleep(self._interval_seconds())
+            interval = self._interval_seconds()
+            await asyncio.sleep(interval)
             try:
-                await train_once()
+                # Cluster-wide, not per-process: every replica ticks, exactly
+                # one trains. The lease outlives the round so a slow trainer
+                # does not hand leadership to a second replica mid-run.
+                async with elected(
+                    _TRAINING_LOCK, ttl_seconds=int(interval) + _LOCK_GRACE_SECONDS
+                ) as is_leader:
+                    if not is_leader:
+                        continue
+                    await train_once()
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

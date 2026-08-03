@@ -8,6 +8,13 @@ from app.models.attribution import (
     AttributionRun,
 )
 from app.models.chat import ChatMessage, ChatSession
+from app.models.plugin import (
+    Plugin,
+    PluginInstallation,
+    PluginRuntime,
+    PluginStatus,
+    PluginVersion,
+)
 from app.models.rag import Chunk, Document, Embedding, Memory
 from app.models.recalibration import RetrievalDocumentPrior, RetrievalWeightSet
 from app.models.user import User, UserRole
@@ -24,6 +31,11 @@ __all__ = [
     "Document",
     "Embedding",
     "Memory",
+    "Plugin",
+    "PluginInstallation",
+    "PluginRuntime",
+    "PluginStatus",
+    "PluginVersion",
     "RetrievalDocumentPrior",
     "RetrievalWeightSet",
     "User",

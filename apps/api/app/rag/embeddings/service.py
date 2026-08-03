@@ -1,4 +1,10 @@
-"""Centralized embedding service with provider replacement and caching."""
+"""Centralized embedding service with provider replacement and caching.
+
+Caching is two-tier: a process-local LRU in front of the Redis tier shared by
+every replica (see `app.core.cache`). Embeddings are deterministic for a given
+(model, text), so entries never go stale — and because the model name is part
+of the key, changing models cannot serve vectors from the old one.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +15,10 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core import cache
 from app.core.config import get_settings
+
+_CACHE_NAMESPACE = "embed"
 
 
 class EmbeddingProvider(Protocol):
@@ -76,6 +85,13 @@ class EmbeddingService:
         return (await self._embed_cached("query", [text]))[0]
 
     async def _embed_cached(self, purpose: str, texts: list[str]) -> list[list[float]]:
+        """Resolve embeddings through two cache tiers before calling the provider.
+
+        L1 is this process's LRU: free, but private to one replica and lost on
+        restart. L2 is Redis, shared by every replica — without it, adding
+        workers behind a load balancer means each one re-embeds what its
+        siblings already have. Only genuine misses reach the provider.
+        """
         results: list[list[float] | None] = []
         missing_keys: list[str] = []
         missing_texts: list[str] = []
@@ -91,18 +107,43 @@ class EmbeddingService:
                 missing_texts.append(text)
 
         if missing_texts:
-            generated = await self.provider.embed(missing_texts)
-            for key, vector in zip(missing_keys, generated, strict=True):
-                self._cache[key] = vector
-                self._cache.move_to_end(key)
-                while len(self._cache) > self.cache_size:
-                    self._cache.popitem(last=False)
+            # L2: one round trip for the whole batch. Returns {} when the cache
+            # is disabled or unreachable, degrading to the previous behaviour.
+            shared = await cache.get_many(_CACHE_NAMESPACE, missing_keys)
+
+            still_missing_keys: list[str] = []
+            still_missing_texts: list[str] = []
+            for key, text in zip(missing_keys, missing_texts, strict=True):
+                hit = shared.get(key)
+                if isinstance(hit, list):
+                    self._remember(key, hit)
+                else:
+                    still_missing_keys.append(key)
+                    still_missing_texts.append(text)
+
+            if still_missing_texts:
+                generated = await self.provider.embed(still_missing_texts)
+                fresh = dict(zip(still_missing_keys, generated, strict=True))
+                for key, vector in fresh.items():
+                    self._remember(key, vector)
+                await cache.set_many(
+                    _CACHE_NAMESPACE,
+                    fresh,
+                    ttl_seconds=get_settings().embedding_cache_ttl_seconds,
+                )
 
         output: list[list[float]] = []
         missing_iter = iter(missing_keys)
         for item in results:
             output.append(item if item is not None else self._cache[next(missing_iter)])
         return output
+
+    def _remember(self, key: str, vector: list[float]) -> None:
+        """Put a vector in the process-local LRU, evicting the oldest as needed."""
+        self._cache[key] = vector
+        self._cache.move_to_end(key)
+        while len(self._cache) > self.cache_size:
+            self._cache.popitem(last=False)
 
     def _cache_key(self, purpose: str, text: str) -> str:
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
