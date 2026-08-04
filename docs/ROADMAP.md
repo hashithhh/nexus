@@ -10,7 +10,7 @@
 | 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Code shipped (4/4); benchmark unrun |
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
 | 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
-| 8 | Plugin Ecosystem | Plugin SDK, sandboxed execution, secure API layer, plugin registry, developer onboarding, example plugins | Not started |
+| 8 | Plugin Ecosystem | Plugin SDK, sandboxed execution, secure API layer, plugin registry, developer onboarding, example plugins | Partial — registry shipped, WASM sandbox and SDK not built |
 | 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Not started |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
@@ -52,6 +52,26 @@ Carry forward into Phase 8:
 - **Load balancing is application-level only.** The app is now safe to run as
   multiple replicas; no LB, ingress, or autoscaling configuration ships with
   it, and `DEPLOYMENT.md` describes a single-instance topology.
+
+## Phase 8 status
+
+| Item | State |
+|---|---|
+| Plugin registry | Shipped — `models/plugin.py`, migration `0011`, `routers/plugins.py` |
+| Secure API layer | Shipped — per-host capabilities, grant subset enforcement, re-consent on escalation |
+| Sandboxed execution | **Not built** — `WasmRuntime` raises `RuntimeUnavailable`; needs a Wasmtime/Extism host |
+| Plugin SDK | **Not built** — no scaffolding or local test harness |
+| Developer onboarding | Shipped — [PLUGIN_DEVELOPMENT.md](PLUGIN_DEVELOPMENT.md) |
+| Example plugins | **Not built** — blocked on the SDK and artifact storage |
+
+The registry and its authorization model are complete and tested (72 tests
+across manifest, runtime, and API). What is missing is the sandbox that makes
+`wasm` — the *intended default runtime for untrusted code* — actually usable.
+Until then only `remote` plugins execute, and those are isolated by the network
+rather than by a sandbox.
+
+Also missing: artifact storage. The registry records a digest but does not host
+the module, so there is nowhere for a WASM plugin to be uploaded to.
 
 ## Note on phase numbering
 
