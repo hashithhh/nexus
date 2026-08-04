@@ -7,6 +7,7 @@ from app.models.attribution import (
     AttributionRetrieval,
     AttributionRun,
 )
+from app.models.audit import AuditLog
 from app.models.chat import ChatMessage, ChatSession
 from app.models.plugin import (
     Plugin,
@@ -25,6 +26,7 @@ __all__ = [
     "AttributionEdge",
     "AttributionRetrieval",
     "AttributionRun",
+    "AuditLog",
     "ChatMessage",
     "ChatSession",
     "Chunk",

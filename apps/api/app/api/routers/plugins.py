@@ -25,6 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUser, RequireAdmin, require_workspace_role
+from app.core import audit
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.db.session import get_db
 from app.models.plugin import (
@@ -218,6 +219,14 @@ async def review_plugin(
     """
     plugin = await _load_plugin(db, plugin_id)
     plugin.status = PluginStatus.LISTED if approve else PluginStatus.DELISTED
+    await audit.record(
+        db,
+        actor=_admin,
+        action="plugin.listed" if approve else "plugin.delisted",
+        resource_type="plugin",
+        resource_id=plugin.id,
+        detail={"slug": plugin.slug},
+    )
     await db.flush()
     await db.commit()
     return PluginRead.model_validate(plugin)
@@ -241,6 +250,14 @@ async def yank_version(
         raise NotFoundError("Version not found", version_id=str(version_id))
     version.yanked_at = datetime.now(UTC)
     version.yanked_reason = payload.reason
+    await audit.record(
+        db,
+        actor=_admin,
+        action="plugin.version.yanked",
+        resource_type="plugin_version",
+        resource_id=version.id,
+        detail={"semver": version.semver, "reason": payload.reason},
+    )
     await db.flush()
     await db.commit()
     return VersionRead.model_validate(version)
@@ -258,6 +275,11 @@ async def install_plugin(
     workspace_id: uuid.UUID,
     payload: InstallRequest,
     member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.ADMIN)),
+    # WorkspaceMember carries only user_id, not a user relationship — and
+    # lazy-loading one under asyncio would raise. FastAPI caches
+    # get_current_user per request, so this reuses the resolution the
+    # role check already performed rather than hitting the DB again.
+    current_user: User = CurrentUser,
     db: AsyncSession = Depends(get_db),
 ) -> InstallationRead:
     """Install or upgrade a plugin in a workspace.
@@ -326,6 +348,22 @@ async def install_plugin(
         existing.granted_capabilities = granting.to_dict()
         installation = existing
 
+    # The record this table exists for: which human granted which capabilities
+    # to which plugin version, in which workspace, and when.
+    await audit.record(
+        db,
+        actor=current_user,
+        action="plugin.installed" if existing is None else "plugin.upgraded",
+        resource_type="plugin",
+        resource_id=plugin.id,
+        workspace_id=workspace_id,
+        detail={
+            "slug": plugin.slug,
+            "semver": version.semver,
+            "artifact_digest": version.artifact_digest,
+            "granted": granting.to_dict(),
+        },
+    )
     await db.flush()
     await db.commit()
     return InstallationRead.model_validate(installation)
@@ -396,6 +434,7 @@ async def uninstall_plugin(
     workspace_id: uuid.UUID,
     plugin_id: uuid.UUID,
     _member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.ADMIN)),
+    current_user: User = CurrentUser,
     db: AsyncSession = Depends(get_db),
 ) -> Message:
     """Remove an installation, dropping its capability grant with it."""
@@ -410,6 +449,15 @@ async def uninstall_plugin(
     if installation is None:
         raise NotFoundError("Installation not found", plugin_id=str(plugin_id))
 
+    await audit.record(
+        db,
+        actor=current_user,
+        action="plugin.uninstalled",
+        resource_type="plugin",
+        resource_id=plugin_id,
+        workspace_id=workspace_id,
+        detail={"revoked": installation.granted_capabilities},
+    )
     await db.delete(installation)
     await db.commit()
     return Message(message="Plugin uninstalled")
