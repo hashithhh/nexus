@@ -24,9 +24,7 @@ down_revision: str | None = "0005_chat_timestamp_defaults"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-workspace_role = sa.Enum(
-    "owner", "admin", "member", "viewer", name="workspace_role"
-)
+workspace_role = sa.Enum("owner", "admin", "member", "viewer", name="workspace_role")
 
 
 def upgrade() -> None:
@@ -67,9 +65,7 @@ def upgrade() -> None:
             sa.ForeignKey("users.id", ondelete="CASCADE"),
             nullable=False,
         ),
-        sa.Column(
-            "role", workspace_role, nullable=False, server_default="member"
-        ),
+        sa.Column("role", workspace_role, nullable=False, server_default="member"),
         sa.Column(
             "invited_by",
             postgresql.UUID(as_uuid=True),

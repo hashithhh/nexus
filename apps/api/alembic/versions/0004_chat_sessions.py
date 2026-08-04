@@ -42,9 +42,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_chat_sessions_owner_id", "chat_sessions", ["owner_id"])
     op.create_index("ix_chat_sessions_deleted_at", "chat_sessions", ["deleted_at"])
-    op.create_index(
-        "ix_chat_sessions_owner_updated", "chat_sessions", ["owner_id", "updated_at"]
-    )
+    op.create_index("ix_chat_sessions_owner_updated", "chat_sessions", ["owner_id", "updated_at"])
 
     op.create_table(
         "chat_messages",

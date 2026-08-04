@@ -40,9 +40,7 @@ def upgrade() -> None:
         sa.Column("char_start", sa.Integer(), nullable=False),
         sa.Column("char_end", sa.Integer(), nullable=False),
         sa.Column("support_score", sa.Float(), nullable=False, server_default="0"),
-        sa.Column(
-            "supported", sa.Boolean(), nullable=False, server_default=sa.false()
-        ),
+        sa.Column("supported", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column(
             "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
         ),
