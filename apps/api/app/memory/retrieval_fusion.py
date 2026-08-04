@@ -187,7 +187,9 @@ class HybridMemoryRetrieval:
         if not raw_results:
             return []
 
-        query_tokens = _tokenize(query)
+        # Topical terms only — same reason as document retrieval: overlap on
+        # filler words is not evidence that a memory is about the query.
+        query_tokens = _content_tokens(query)
         if not query_tokens:
             return sorted(raw_results, key=lambda r: r.score, reverse=True)[:top_k]
 
@@ -271,7 +273,9 @@ class DocumentChunkRetriever:
         if not vector_results:
             return []
 
-        query_tokens = _tokenize(query)
+        # Topical terms only: matching on "is"/"to"/"you" is not evidence that
+        # a chunk is about the question.
+        query_tokens = _content_tokens(query)
         fused = _rrf_merge(
             vector_ranking=[r.source_id for r in vector_results],
             keyword_ranking=keyword_ranking,
@@ -283,9 +287,17 @@ class DocumentChunkRetriever:
         for r in vector_results:
             kw_score = _keyword_overlap(query_tokens, r.content) if query_tokens else 0.0
             vec_score = max(r.vector_score, 0.0)
-            # Confidence gate: no vector signal and no keyword hits → noise.
-            if vec_score < settings.rag_min_vector_score and kw_score == 0.0:
+            # Absolute relevance: how well this chunk matches *the query*,
+            # independent of what else happened to be retrieved. The strongest
+            # of the two signals wins rather than the average, so a chunk that
+            # is a strong lexical match but a weak embedding match (or the
+            # reverse) still survives.
+            relevance = max(vec_score, kw_score)
+            if relevance < settings.rag_min_relevance:
                 continue
+            # RRF consensus is kept for *ordering* only — it is a rank
+            # statistic, so it says which candidate is best, never whether any
+            # of them is good.
             rrf_norm = fused.get(r.source_id, 0.0) / max_rrf if max_rrf else 0.0
             candidates.append(
                 UnifiedSearchResult(
@@ -293,13 +305,18 @@ class DocumentChunkRetriever:
                     content=r.content,
                     vector_score=vec_score,
                     keyword_score=kw_score,
-                    hybrid_score=rrf_norm,
+                    # Absolute, not rank-normalised: this number is shown to
+                    # users as a confidence, and a rank statistic would read
+                    # ~100% for the best of a uniformly irrelevant set.
+                    hybrid_score=0.7 * relevance + 0.3 * rrf_norm,
                     metadata=r.metadata,
                     source_id=r.source_id,
                     document_title=r.document_title,
                 )
             )
         if not candidates:
+            # Nothing was relevant. Returning the least-bad chunk here is what
+            # made off-topic questions come back cited to unrelated documents.
             return []
 
         # Rerank the fused candidate pool; final score blends the reranker's
@@ -312,7 +329,10 @@ class DocumentChunkRetriever:
         recalibrator = await RecalibratingRanker.load(self.db)
         final: list[UnifiedSearchResult] = []
         for position, (c, rr) in enumerate(zip(candidates, rerank_scores, strict=False)):
-            blended = 0.5 * c.hybrid_score + 0.5 * (rr / max_rr)
+            # Weighted toward the absolute score: the reranker's output is
+            # normalised by the best candidate, so on its own it would restore
+            # exactly the "top of a bad set looks excellent" problem.
+            blended = 0.7 * c.hybrid_score + 0.3 * (rr / max_rr)
             if recalibrator is not None:
                 blended = recalibrator.apply(
                     blended,
@@ -335,7 +355,10 @@ class DocumentChunkRetriever:
                 )
             )
         final.sort(key=lambda r: r.hybrid_score, reverse=True)
-        return final[:top_k]
+        # Re-apply the floor after blending. Reranking and recalibration can
+        # both pull a score down, and a chunk that no longer clears the bar
+        # should not be handed to the model just because it did before.
+        return [r for r in final if r.hybrid_score >= settings.rag_min_relevance][:top_k]
 
     def _bm25_ranking(
         self,
@@ -912,25 +935,43 @@ def build_grounded_prompt(user_query: str, context: str, route: RetrievalRoute =
     return f"{context}\n\n{rules_text}\n\nCurrent User Query:\n{user_query}"
 
 
+# Words that carry no topical signal. Without this list, "which is better ai
+# agent according to you" shares {is, to, you} with essentially every English
+# document, scoring 0.375 overlap against text about nothing of the kind — and
+# that alone was enough to drag irrelevant chunks past the confidence gate.
+_STOPWORDS = frozenset(
+    ["a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "cannot", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her", "here", "hers", "herself", "him", "himself", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "me", "more", "most", "my", "myself", "no", "nor", "not", "of", "off", "on", "once", "only", "or", "other", "ought", "our", "ours", "ourselves", "out", "over", "own", "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "with", "would", "you", "your", "yours", "yourself", "yourselves"]
+)
+
+
 def _tokenize(text: str) -> set[str]:
+    """All word tokens, stopwords included. Used where raw terms matter."""
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def _keyword_overlap(query_tokens: set[str], content: str) -> float:
-    """Jaccard-like keyword overlap between query tokens and content.
+def _content_tokens(text: str) -> set[str]:
+    """Topical tokens only — stopwords and bare digits removed.
 
-    Returns a score in [0, 1] proportional to how many query terms appear
-    in the content.  Pure token Jaccard penalises very short queries; this
-    variation divides by the set size of query tokens (instead of the union)
-    so a single matching term still scores reasonably.
+    Relevance decisions use this rather than :func:`_tokenize`, so that
+    matching on filler words cannot masquerade as subject-matter overlap.
+    """
+    return {t for t in _tokenize(text) if t not in _STOPWORDS and not t.isdigit() and len(t) > 1}
+
+
+def _keyword_overlap(query_tokens: set[str], content: str) -> float:
+    """Share of the query's *topical* terms that appear in the content.
+
+    Divides by the query's token count rather than the union, so a short
+    query is not penalised for the document being long. Returns 0.0 when the
+    query is all stopwords — an honest answer, since such a query expresses no
+    topic to match on.
     """
     if not query_tokens:
         return 0.0
-    content_tokens = _tokenize(content)
-    if not content_tokens:
+    content_terms = _content_tokens(content)
+    if not content_terms:
         return 0.0
-    intersection = query_tokens & content_tokens
-    return len(intersection) / len(query_tokens)
+    return len(query_tokens & content_terms) / len(query_tokens)
 
 
 def _rrf_merge(

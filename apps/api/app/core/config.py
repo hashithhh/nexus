@@ -102,6 +102,12 @@ class Settings(BaseSettings):
     # Minimum evidence to keep a retrieved chunk: below this vector similarity
     # AND with no keyword hits, a chunk is treated as noise and dropped.
     rag_min_vector_score: float = 0.15
+    # Absolute relevance floor. Unlike the rank-normalised fusion score, this
+    # is measured against the query itself, so it means the same thing whether
+    # a search returned two candidates or two hundred. A chunk clearing no
+    # floor is not the "least bad" answer — it is not an answer, and retrieval
+    # returns nothing rather than handing the model irrelevant text to cite.
+    rag_min_relevance: float = 0.28
     memory_retrieval_top_k: int = 5
     memory_retrieval_score_threshold: float = 0.15
     memory_extraction_enabled: bool = True
