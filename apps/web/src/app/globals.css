@@ -65,6 +65,45 @@
     --radius: 0.625rem; /* 10px */
   }
 
+  /* ── Black ──────────────────────────────────────────────
+     A neutral near-black in the style of ChatGPT, as an alternative to the
+     navy-tinted default. Hue and saturation are zero throughout, which is the
+     whole point: the default theme is blue-grey (hue 223), and mixing even a
+     little of that back in is what makes a "black" theme read as dark navy.
+
+     Not pure #000: an OLED-black canvas with #000 panels on top has no
+     surface separation at all, so elevation is carried by lightness steps of
+     3-4% instead of by borders alone.
+
+     Brand hues are deliberately kept — the accent purple is the product's
+     identity, and a monochrome interface still needs one colour that means
+     "interactive". */
+  .black {
+    --background: 0 0% 4%; /* #0A0A0A canvas */
+    --surface: 0 0% 7%; /* #121212 panels, sidebar */
+    --surface-elevated: 0 0% 11%; /* #1C1C1C cards, composer */
+    --card: 0 0% 7%;
+    --card-foreground: 0 0% 93%;
+    --popover: 0 0% 9%;
+    --popover-foreground: 0 0% 93%;
+    --foreground: 0 0% 93%; /* #EDEDED - not pure white; full-contrast
+                               text on near-black glares at length */
+    --muted: 0 0% 10%;
+    --muted-foreground: 0 0% 63%;
+    --subtle-foreground: 0 0% 45%;
+    --border: 0 0% 16%; /* visible against both surface and elevated */
+    --input: 0 0% 18%;
+
+    --secondary: 0 0% 13%;
+    --secondary-foreground: 0 0% 85%;
+    --accent: 0 0% 15%;
+    --accent-foreground: 0 0% 93%;
+
+    /* The glow is what makes the default theme feel "lit". On a neutral
+       canvas the same effect reads as a purple smear, so it is dropped. */
+    --gradient-glow: none;
+  }
+
   .light {
     --background: 0 0% 100%;
     --surface: 228 40% 98%;

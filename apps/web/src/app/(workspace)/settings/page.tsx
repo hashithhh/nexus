@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Monitor, Moon, ShieldAlert, Sun } from "lucide-react";
+import { Contrast, Monitor, Moon, ShieldAlert, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 
@@ -128,6 +128,7 @@ export default function SettingsPage() {
 
   const themeOptions = [
     { value: "dark", label: "Dark", icon: Moon },
+    { value: "black", label: "Black", icon: Contrast },
     { value: "light", label: "Light", icon: Sun },
     { value: "system", label: "System", icon: Monitor },
   ] as const;
@@ -197,7 +198,7 @@ export default function SettingsPage() {
           <Section
             id="appearance"
             title="Appearance"
-            description="Nexus is designed dark-first; light theme is available."
+            description="Dark-first. Black is a neutral near-black variant; light is available."
           >
             <div className="flex gap-2">
               {themeOptions.map((option) => (

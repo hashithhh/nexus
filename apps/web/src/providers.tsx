@@ -25,6 +25,9 @@ export function Providers({ children }: { children: ReactNode }) {
     <ThemeProvider
       attribute="class"
       defaultTheme="dark"
+      // Must be declared explicitly: next-themes only knows light/dark by
+      // default and would silently ignore the `black` class.
+      themes={["dark", "black", "light", "system"]}
       enableSystem
       disableTransitionOnChange
     >
