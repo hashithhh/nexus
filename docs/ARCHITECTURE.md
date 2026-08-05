@@ -55,10 +55,8 @@
 | 4 | `rag` | ingestion, chunking, embeddings, hybrid retrieval, citations |
 | 5 | `collab` | frontend workspace, agent visualization, sharing, live canvas sync |
 | 6 | `attribution` | causal attribution per claim, learned retrieval recalibration ([ADR-0004](adr/0004-causal-attribution.md)) |
-| 7 | `eval` | hallucination / retrieval / agent / cost / latency metrics |
-| 8 | `horizon` | goals, progress tracking, timeline memory |
-| 9 | `quantum` | Qiskit, QAOA, quantum retrieval/scheduling experiments |
-| 10 | `platform` | plugins, SDK, marketplace, federation, governance |
+| 7 | `core`, `integrations` | rate limiting, shared cache, outbound connectors, leader election |
+| 9 | `audit` | append-only record of security-relevant actions |
 
 ## Cross-cutting concerns
 

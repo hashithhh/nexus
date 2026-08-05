@@ -20,9 +20,7 @@ from sqlalchemy import delete, select
 
 from app.core.audit import record
 from app.models.audit import AuditLog
-from app.models.user import User, UserRole
-
-DIGEST = "a" * 64
+from app.models.user import User
 
 
 async def _register(client, email: str) -> dict[str, str]:
@@ -36,13 +34,6 @@ async def _register(client, email: str) -> dict[str, str]:
 
 async def _user(db, email: str) -> User:
     return (await db.execute(select(User).where(User.email == email))).scalar_one()
-
-
-async def _promote(db, email: str) -> None:
-    user = await _user(db, email)
-    user.role = UserRole.ADMIN
-    await db.flush()
-    await db.commit()
 
 
 async def _entries(db, action: str | None = None) -> list[AuditLog]:
@@ -163,77 +154,3 @@ async def test_a_rolled_back_action_leaves_no_audit_entry(db_session) -> None:
     await db_session.rollback()
 
     assert await _entries(db_session, "thing.attempted") == []
-
-
-# ------------------------------------------------------- plugin integration
-
-
-@pytest.mark.asyncio
-async def test_installing_a_plugin_records_who_granted_what(client, db_session) -> None:
-    """The question this table exists to answer.
-
-    Six months on: who gave this plugin write access to that host, and when.
-    """
-    author = await _register(client, "pauthor@example.com")
-    admin = await _register(client, "padmin@example.com")
-    await _promote(db_session, "padmin@example.com")
-
-    created = await client.post(
-        "/api/v1/plugins",
-        json={"slug": "audited", "name": "Audited", "runtime": "remote"},
-        headers=author,
-    )
-    plugin_id = created.json()["id"]
-    version = await client.post(
-        f"/api/v1/plugins/{plugin_id}/versions",
-        json={
-            "semver": "1.0.0",
-            "artifact_digest": DIGEST,
-            "endpoint_url": "https://plugins.example.com/x",
-            "capability_manifest": {"network": [{"host": "plugins.example.com", "mutate": True}]},
-        },
-        headers=author,
-    )
-    await client.post(f"/api/v1/plugins/{plugin_id}/review", headers=admin)
-    workspace = await client.post("/api/v1/workspaces", json={"name": "WS"}, headers=author)
-    workspace_id = workspace.json()["id"]
-
-    installed = await client.post(
-        f"/api/v1/plugins/workspaces/{workspace_id}/installations",
-        json={"version_id": version.json()["id"]},
-        headers=author,
-    )
-    assert installed.status_code == 201, installed.text
-
-    entry = (await _entries(db_session, "plugin.installed"))[0]
-    assert entry.actor_email == "pauthor@example.com"
-    assert str(entry.workspace_id) == workspace_id
-    assert entry.detail["slug"] == "audited"
-    assert entry.detail["semver"] == "1.0.0"
-    assert entry.detail["granted"]["network"][0]["mutate"] is True
-
-
-@pytest.mark.asyncio
-async def test_yanking_a_version_is_audited_with_its_reason(client, db_session) -> None:
-    author = await _register(client, "yauthor@example.com")
-    admin = await _register(client, "yadmin@example.com")
-    await _promote(db_session, "yadmin@example.com")
-
-    created = await client.post(
-        "/api/v1/plugins", json={"slug": "yankable", "name": "Y"}, headers=author
-    )
-    version = await client.post(
-        f"/api/v1/plugins/{created.json()['id']}/versions",
-        json={"semver": "1.0.0", "artifact_digest": DIGEST},
-        headers=author,
-    )
-
-    await client.post(
-        f"/api/v1/plugins/versions/{version.json()['id']}/yank",
-        json={"reason": "exfiltrates tokens"},
-        headers=admin,
-    )
-
-    entry = (await _entries(db_session, "plugin.version.yanked"))[0]
-    assert entry.actor_email == "yadmin@example.com"
-    assert entry.detail["reason"] == "exfiltrates tokens"

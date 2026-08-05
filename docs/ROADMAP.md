@@ -10,7 +10,7 @@
 | 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Code shipped (4/4); benchmark unrun |
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
 | 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
-| 8 | Plugin Ecosystem | Plugin SDK, sandboxed execution, secure API layer, plugin registry, developer onboarding, example plugins | Partial — registry shipped, WASM sandbox and SDK not built |
+| — | Plugin Ecosystem | Plugin SDK, sandboxed execution, plugin registry, marketplace | Withdrawn (see below) |
 | 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Not started |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
@@ -40,38 +40,37 @@ tests, not on production evidence.
 | Caching | `app/core/cache.py` — shared Redis tier behind the in-process embedding LRU |
 | API integrations layer | `app/integrations/connector.py` — timeouts, method-aware retries, per-provider breaker |
 | Load balancing | `app/core/leader.py` — cluster leader lock; removes the Phase 6 "one worker only" runbook step |
-| Plugin/tool-runtime decision | [ADR-0005](adr/0005-plugin-tool-runtime.md) — WASM default, remote HTTP second, in-process first-party only |
-| Tool marketplace design | [ADR-0006](adr/0006-tool-marketplace.md) — curated registry, pinned versions, per-host capabilities |
 
-Carry forward into Phase 8:
+Carry forward:
 
-- **ADR-0006's decisions were chosen to be reversible**, not to be permanently
-  right — curated can open up later, an open registry cannot be closed. Two
-  points remain genuinely unknown (review throughput, and whether read/write is
-  the right capability axis); both need real submissions to settle.
 - **Load balancing is application-level only.** The app is now safe to run as
   multiple replicas; no LB, ingress, or autoscaling configuration ships with
   it, and `DEPLOYMENT.md` describes a single-instance topology.
 
-## Phase 8 status
+## Plugin ecosystem — withdrawn
 
-| Item | State |
-|---|---|
-| Plugin registry | Shipped — `models/plugin.py`, migration `0011`, `routers/plugins.py` |
-| Secure API layer | Shipped — per-host capabilities, grant subset enforcement, re-consent on escalation |
-| Sandboxed execution | **Not built** — `WasmRuntime` raises `RuntimeUnavailable`; needs a Wasmtime/Extism host |
-| Plugin SDK | **Not built** — no scaffolding or local test harness |
-| Developer onboarding | Shipped — [PLUGIN_DEVELOPMENT.md](PLUGIN_DEVELOPMENT.md) |
-| Example plugins | **Not built** — blocked on the SDK and artifact storage |
+The registry was built (models, migration, capability manifests, runtime
+dispatch, registry API, 72 tests) and then removed on 2026-08-04, before it
+ever reached `main`.
 
-The registry and its authorization model are complete and tested (72 tests
-across manifest, runtime, and API). What is missing is the sandbox that makes
-`wasm` — the *intended default runtime for untrusted code* — actually usable.
-Until then only `remote` plugins execute, and those are isolated by the network
-rather than by a sandbox.
+The reason is that its central premise never landed. ADR-0005 chose WASM as
+the runtime for untrusted plugin code, because in-process Python hands third
+parties the database session and every API key in the process, and there is no
+supported way to sandbox it. That WASM host was never built — it needs a
+dependency not in this tree and artifact storage that does not exist. What
+shipped was therefore a registry for plugins that could not run: only `remote`
+plugins executed, isolated by the network rather than by any sandbox.
 
-Also missing: artifact storage. The registry records a digest but does not host
-the module, so there is nowhere for a WASM plugin to be uploaded to.
+Carrying a well-tested subsystem whose purpose is unreachable is worse than
+not having it. It has to be maintained, it appears in the API surface, and it
+implies a capability the product does not have.
+
+The decision records are kept as [ADR-0005](adr/0005-plugin-tool-runtime.md)
+and [ADR-0006](adr/0006-tool-marketplace.md), both marked Withdrawn. ADRs are
+a historical log — the reasoning about sandbox choice and capability
+granularity stays valid, and deleting it would only mean rediscovering it if
+plugins are ever revisited. The implementation is recoverable from git history
+at `da5c331`.
 
 ## Note on phase numbering
 

@@ -2,9 +2,13 @@
 
 Records security-relevant state changes: who did what, to which resource,
 when. Distinct from application logging, which is for operators debugging the
-system. This is for answering "who granted that plugin write access to our
-webhook host, and when" six months later, when the person who did it has left
-and the logs have rotated.
+system. This is for answering "who changed that, and when" six months later,
+when the person who did it has left and the logs have rotated.
+
+Currently has no production call sites: the plugin registry was its only
+caller and was removed. The table and helper are kept because the next
+security-relevant surface (workspace membership and role changes) needs
+exactly this, and rebuilding it would reproduce the same decisions.
 
 Three properties follow from that purpose:
 
@@ -59,7 +63,7 @@ class AuditLog(Base):
     # log exists to prevent.
     actor_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    #: Dotted verb, e.g. "plugin.installed", "plugin.version.yanked".
+    #: Dotted verb, e.g. "workspace.member.role_changed".
     action: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
     resource_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), nullable=True, index=True)

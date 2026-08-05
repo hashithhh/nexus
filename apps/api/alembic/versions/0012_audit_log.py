@@ -5,8 +5,12 @@ provided anywhere in the application; the table exists to answer "who did this,
 and when" long after the actor and the application logs are gone.
 
 Revision ID: 0012_audit_log
-Revises: 0011_plugin_registry
+Revises: 0010_chat_message_server_id
 Create Date: 2026-08-04
+
+Note: 0011 created the plugin registry and was removed along with that
+feature. This revision was re-pointed at 0010 rather than renumbered, so any
+database that already recorded 0012 as applied stays consistent.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "0012_audit_log"
-down_revision: str | None = "0011_plugin_registry"
+down_revision: str | None = "0010_chat_message_server_id"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

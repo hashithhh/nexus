@@ -1,7 +1,10 @@
 # ADR-0006: External tool marketplace
 
 Date: 2026-08-03
-Status: Accepted
+Status: **Withdrawn** (2026-08-04) — the plugin ecosystem was removed before
+reaching `main`. See [ADR-0005](0005-plugin-tool-runtime.md). Kept as a record
+of the distribution reasoning, which does not depend on the runtime and would
+apply again unchanged.
 
 [ADR-0005](0005-plugin-tool-runtime.md) settles how a plugin *executes*. This
 one covers how it gets found, installed, and updated.
