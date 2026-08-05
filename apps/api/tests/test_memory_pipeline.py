@@ -217,7 +217,11 @@ def test_fusion_respects_token_budget_and_empty_input():
     assert 0 < context.count("- User fact") < 20  # some admitted, weakest dropped
 
     assert builder.build_memory_context("query", []) == ""
-    assert builder.inject_into_prompt("query", "") == "query"
+    # An empty context no longer yields the bare query: that path sent no
+    # rules, including the one forbidding an invented "Source:" line.
+    empty_context_prompt = builder.inject_into_prompt("query", "")
+    assert "query" in empty_context_prompt
+    assert "do not add a Source line" in empty_context_prompt
 
 
 # --------------------------------------------- hybrid retrieval + cross-source

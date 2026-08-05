@@ -919,7 +919,20 @@ def build_grounded_prompt(user_query: str, context: str, route: RetrievalRoute =
                 'sources."\n\n'
                 f"Current User Query:\n{user_query}"
             )
-        return user_query
+        # Nothing relevant was retrieved and the question was not about the
+        # user's documents, so answer from general knowledge. The hygiene
+        # rules still apply — this is the path where a stray "Source:" line is
+        # *most* likely, because the model has no context to anchor it and
+        # earlier turns may have established the habit. Returning the bare
+        # query here (as this previously did) dropped the one instruction
+        # telling it not to invent a citation.
+        return (
+            "No documents or memories were retrieved for this query, and none "
+            "are needed - answer from your own general knowledge.\n\n"
+            "Do not cite any source, and do not add a Source line: nothing was "
+            "used. Do not refer to the user's uploaded documents at all.\n\n"
+            f"{_HYGIENE_RULES}\n\nCurrent User Query:\n{user_query}"
+        )
 
     rules = [_HYGIENE_RULES]
     if route == "documents":
@@ -940,7 +953,133 @@ def build_grounded_prompt(user_query: str, context: str, route: RetrievalRoute =
 # document, scoring 0.375 overlap against text about nothing of the kind — and
 # that alone was enough to drag irrelevant chunks past the confidence gate.
 _STOPWORDS = frozenset(
-    ["a", "about", "above", "after", "again", "against", "all", "am", "an", "and", "any", "are", "as", "at", "be", "because", "been", "before", "being", "below", "between", "both", "but", "by", "can", "cannot", "could", "did", "do", "does", "doing", "down", "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "he", "her", "here", "hers", "herself", "him", "himself", "his", "how", "i", "if", "in", "into", "is", "it", "its", "itself", "me", "more", "most", "my", "myself", "no", "nor", "not", "of", "off", "on", "once", "only", "or", "other", "ought", "our", "ours", "ourselves", "out", "over", "own", "same", "she", "should", "so", "some", "such", "than", "that", "the", "their", "theirs", "them", "themselves", "then", "there", "these", "they", "this", "those", "through", "to", "too", "under", "until", "up", "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "with", "would", "you", "your", "yours", "yourself", "yourselves"]
+    [
+        "a",
+        "about",
+        "above",
+        "after",
+        "again",
+        "against",
+        "all",
+        "am",
+        "an",
+        "and",
+        "any",
+        "are",
+        "as",
+        "at",
+        "be",
+        "because",
+        "been",
+        "before",
+        "being",
+        "below",
+        "between",
+        "both",
+        "but",
+        "by",
+        "can",
+        "cannot",
+        "could",
+        "did",
+        "do",
+        "does",
+        "doing",
+        "down",
+        "during",
+        "each",
+        "few",
+        "for",
+        "from",
+        "further",
+        "had",
+        "has",
+        "have",
+        "having",
+        "he",
+        "her",
+        "here",
+        "hers",
+        "herself",
+        "him",
+        "himself",
+        "his",
+        "how",
+        "i",
+        "if",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "itself",
+        "me",
+        "more",
+        "most",
+        "my",
+        "myself",
+        "no",
+        "nor",
+        "not",
+        "of",
+        "off",
+        "on",
+        "once",
+        "only",
+        "or",
+        "other",
+        "ought",
+        "our",
+        "ours",
+        "ourselves",
+        "out",
+        "over",
+        "own",
+        "same",
+        "she",
+        "should",
+        "so",
+        "some",
+        "such",
+        "than",
+        "that",
+        "the",
+        "their",
+        "theirs",
+        "them",
+        "themselves",
+        "then",
+        "there",
+        "these",
+        "they",
+        "this",
+        "those",
+        "through",
+        "to",
+        "too",
+        "under",
+        "until",
+        "up",
+        "very",
+        "was",
+        "we",
+        "were",
+        "what",
+        "when",
+        "where",
+        "which",
+        "while",
+        "who",
+        "whom",
+        "why",
+        "with",
+        "would",
+        "you",
+        "your",
+        "yours",
+        "yourself",
+        "yourselves",
+    ]
 )
 
 
