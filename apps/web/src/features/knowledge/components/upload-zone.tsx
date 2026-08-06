@@ -6,7 +6,6 @@ import { FileUp, FileWarning, Loader2, RotateCw, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
-import { documentRegistry } from "@/features/knowledge/registry";
 import { uploadDocument } from "@/lib/documents";
 import { cn, formatBytes } from "@/lib/utils";
 
@@ -29,14 +28,6 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
       );
       try {
         const result = await uploadDocument(item.file);
-        documentRegistry.add({
-          id: result.document.id,
-          filename: result.document.filename,
-          content_type: result.document.content_type,
-          chunk_count: result.chunk_count,
-          size: item.file.size,
-          uploaded_at: Date.now(),
-        });
         setPending((prev) => prev.filter((p) => p.id !== item.id));
         toast.success(`${item.file.name} processed`, {
           description: `${result.chunk_count} chunks · ${result.embedding_model}`,

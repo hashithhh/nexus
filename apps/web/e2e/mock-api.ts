@@ -118,8 +118,19 @@ function createWorkspaceState() {
   return { workspaces, members, sharedSessions, sharedMemories, nextId: () => `ws-${++seq}` };
 }
 
+interface MockSession {
+  id: string;
+  title: string;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  messages: unknown[];
+}
+
 export async function mockApi(page: Page) {
   const state = createWorkspaceState();
+  /** Server-side conversation store, per test run. */
+  const sessions = new Map<string, MockSession>();
 
   // Mock the collaboration WebSocket: on connect, deliver a presence_state
   // frame so the client shows "connected" without a real server.
@@ -140,9 +151,10 @@ export async function mockApi(page: Page) {
   });
 
   await page.route("**/api/v1/**", async (route) => {
-    const url = new URL(route.request().url());
+    const request = route.request();
+    const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api\/v1/, "");
-    const method = route.request().method();
+    const method = request.method();
     const json = (status: number, body: unknown) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const now = new Date().toISOString();
@@ -308,10 +320,55 @@ export async function mockApi(page: Page) {
     }
     if (path === "/documents/search") return json(200, { query: "", results: [] });
 
-    // Sessions / documents list APIs don't exist yet — the app must fall
-    // back to local persistence when it sees 404s.
-    if (path === "/sessions" || path === "/documents") {
-      return json(404, { error: { code: "not_found", message: "Not implemented" } });
+    // Sessions are server-owned: the app reads and writes them here rather
+    // than mirroring an IndexedDB copy, so these have to behave like the
+    // real endpoints. `sessions` persists across requests within one test.
+    if (path === "/sessions" && method === "GET") {
+      return json(200, { items: [...sessions.values()] });
+    }
+    if (path === "/sessions" && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}");
+      sessions.set(body.id, {
+        id: body.id,
+        title: body.title ?? "New chat",
+        pinned: body.pinned ?? false,
+        created_at: now,
+        updated_at: now,
+        messages: [],
+      });
+      return json(201, sessions.get(body.id));
+    }
+    const sessionMatch = path.match(/^\/sessions\/([^/]+)$/);
+    if (sessionMatch) {
+      const existing = sessions.get(sessionMatch[1]);
+      if (method === "GET") {
+        return existing
+          ? json(200, existing)
+          : json(404, { error: { code: "not_found", message: path } });
+      }
+      if (method === "PATCH" && existing) {
+        Object.assign(existing, JSON.parse(request.postData() ?? "{}"), {
+          updated_at: new Date().toISOString(),
+        });
+        return json(200, existing);
+      }
+      if (method === "DELETE") {
+        sessions.delete(sessionMatch[1]);
+        return json(200, { message: "deleted" });
+      }
+    }
+    const messagesMatch = path.match(/^\/sessions\/([^/]+)\/messages$/);
+    if (messagesMatch && method === "POST") {
+      const existing = sessions.get(messagesMatch[1]);
+      if (existing) {
+        existing.messages = JSON.parse(request.postData() ?? "{}").messages ?? [];
+        existing.updated_at = new Date().toISOString();
+      }
+      return json(200, { message: "saved" });
+    }
+
+    if (path === "/documents" && method === "GET") {
+      return json(200, { items: [DOCUMENT] });
     }
 
     if (path === "/health") return json(200, { message: "ok" });

@@ -22,11 +22,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ChunkInspector } from "@/components/shared/chunk-inspector";
 import { UploadZone } from "@/features/knowledge/components/upload-zone";
-import { documentRegistry } from "@/features/knowledge/registry";
 import { api } from "@/lib/api-client";
 import type { DocumentSearchResponse } from "@/lib/api-types";
 import {
-  documentsApiAvailable,
   listDocuments,
   type LibraryDoc,
 } from "@/lib/documents-api";
@@ -62,18 +60,9 @@ export default function KnowledgePage() {
 
   const { data: library, refetch } = useQuery({
     queryKey: qk.documents,
-    queryFn: async (): Promise<{ docs: LibraryDoc[]; remote: boolean }> => {
-      if (await documentsApiAvailable()) {
-        try {
-          return { docs: await listDocuments(), remote: true };
-        } catch {
-          /* fall back to the device registry below */
-        }
-      }
-      return { docs: documentRegistry.list(), remote: false };
-    },
+    queryFn: listDocuments,
   });
-  const documents = useMemo(() => library?.docs ?? [], [library]);
+  const documents = useMemo(() => library ?? [], [library]);
 
   const visibleDocs = useMemo(() => {
     const filtered = nameFilter.trim()
@@ -99,10 +88,8 @@ export default function KnowledgePage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: async (entry: LibraryDoc) => {
-      await api.delete(`/api/v1/documents/${entry.id}`);
-      documentRegistry.remove(entry.id);
-    },
+    mutationFn: (entry: LibraryDoc) =>
+      api.delete(`/api/v1/documents/${entry.id}`),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: qk.documents });
       setDeleting(null);
@@ -205,9 +192,7 @@ export default function KnowledgePage() {
       <section className="mt-8" aria-label="Uploaded documents">
         <div className="mb-2 flex flex-wrap items-center gap-2">
           <h3 className="text-[11px] font-medium uppercase tracking-wider text-subtle">
-            {library?.remote
-              ? "Library"
-              : "Library · uploaded from this device"}
+            Library
           </h3>
           <div className="ml-auto flex items-center gap-1.5">
             <Input
