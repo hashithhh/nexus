@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_workspace_role
 from app.api.routers.collab import manager
+from app.core.audit import record as audit_record
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.db.session import get_db
 from app.models.chat import ChatSession
@@ -70,6 +71,10 @@ async def create_workspace(
     db.add(workspace)
     await db.flush()
     db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER))
+    await audit_record(
+        db, action="workspace.created", resource_type="workspace",
+        actor=user, resource_id=workspace.id, workspace_id=workspace.id,
+    )
     await db.commit()
     await db.refresh(workspace)
     return _to_read(workspace, WorkspaceRole.OWNER, 1)
@@ -112,6 +117,7 @@ async def update_workspace(
     payload: WorkspaceUpdate,
     db: AsyncSession = Depends(get_db),
     member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.ADMIN)),
+    user: User = Depends(get_current_user),
 ) -> WorkspaceRead:
     workspace = await db.get(Workspace, workspace_id)
     if workspace is None or workspace.deleted_at is not None:
@@ -120,6 +126,10 @@ async def update_workspace(
         workspace.name = payload.name
     if payload.description is not None:
         workspace.description = payload.description
+    await audit_record(
+        db, action="workspace.updated", resource_type="workspace",
+        actor=user, resource_id=workspace.id, workspace_id=workspace.id,
+    )
     await db.commit()
     await db.refresh(workspace)
     return _to_read(workspace, member.role, await _member_count(db, workspace_id))
@@ -130,11 +140,16 @@ async def delete_workspace(
     workspace_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.OWNER)),
+    user: User = Depends(get_current_user),
 ) -> Message:
     workspace = await db.get(Workspace, workspace_id)
     if workspace is None or workspace.deleted_at is not None:
         raise NotFoundError("Workspace not found")
     workspace.deleted_at = func.now()
+    await audit_record(
+        db, action="workspace.deleted", resource_type="workspace",
+        actor=user, resource_id=workspace.id, workspace_id=workspace.id,
+    )
     await db.commit()
     return Message(message="Workspace deleted")
 
@@ -222,6 +237,7 @@ async def invite_member(
     payload: MemberInvite,
     db: AsyncSession = Depends(get_db),
     member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.ADMIN)),
+    actor: User = Depends(get_current_user),
 ) -> MemberRead:
     if payload.role == WorkspaceRole.OWNER:
         raise ValidationError("Cannot invite a member as owner")
@@ -248,6 +264,11 @@ async def invite_member(
         invited_by=member.user_id,
     )
     db.add(membership)
+    await audit_record(
+        db, action="workspace.member.invited", resource_type="workspace_member",
+        actor=actor, resource_id=invitee.id, workspace_id=workspace_id,
+        detail={"invited_email": invitee.email, "role": membership.role.value},
+    )
     await db.commit()
     await db.refresh(membership)
     await manager.broadcast(
@@ -271,6 +292,7 @@ async def update_member_role(
     payload: MemberRoleUpdate,
     db: AsyncSession = Depends(get_db),
     _member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.ADMIN)),
+    actor: User = Depends(get_current_user),
 ) -> MemberRead:
     if payload.role == WorkspaceRole.OWNER:
         raise ValidationError("Ownership transfer is not supported via role change")
@@ -289,6 +311,11 @@ async def update_member_role(
     if membership.role == WorkspaceRole.OWNER:
         raise ValidationError("The owner's role cannot be changed")
     membership.role = payload.role
+    await audit_record(
+        db, action="workspace.member.role_changed", resource_type="workspace_member",
+        actor=actor, resource_id=target_user.id, workspace_id=workspace_id,
+        detail={"new_role": membership.role.value},
+    )
     await db.commit()
     await db.refresh(membership)
     await manager.broadcast(
@@ -311,6 +338,7 @@ async def remove_member(
     user_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     member: WorkspaceMember = Depends(require_workspace_role(WorkspaceRole.VIEWER)),
+    actor: User = Depends(get_current_user),
 ) -> Message:
     # Self-removal (leave) is allowed at any role; removing others needs admin.
     if user_id != member.user_id and member.role not in (
@@ -330,6 +358,11 @@ async def remove_member(
     if membership.role == WorkspaceRole.OWNER:
         raise ValidationError("The owner cannot be removed; delete the workspace instead")
     await db.delete(membership)
+    await audit_record(
+        db, action="workspace.member.removed", resource_type="workspace_member",
+        actor=actor, resource_id=user_id, workspace_id=workspace_id,
+        detail={"self_removal": user_id == actor.id},
+    )
     await db.commit()
     await manager.broadcast(workspace_id, "member_removed", {"userId": str(user_id)})
     return Message(message="Member removed")
