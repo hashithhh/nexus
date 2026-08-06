@@ -1,5 +1,21 @@
 """Centralized embedding service with provider replacement and caching.
 
+Two providers sit behind one Protocol:
+
+* :class:`OpenAIEmbeddingProvider` — real semantic embeddings. Requests
+  ``dimensions`` explicitly so the vector width matches the ``vector(N)``
+  column and its HNSW index; ``text-embedding-3-*`` are Matryoshka models, so
+  a shortened vector is a genuine prefix of the full one rather than a lossy
+  projection, and no schema migration is needed to adopt them.
+* :class:`LocalHashEmbeddingProvider` — deterministic bag-of-words hashing,
+  for offline development and tests. It has *no* semantic content: "car" and
+  "automobile" score zero similarity. Never serve real retrieval from it.
+
+`build_embedding_provider()` picks between them. The default (``auto``)
+resolves to OpenAI whenever an API key is configured, because silently
+degrading real retrieval to hash matching is the more expensive mistake — the
+failure is invisible and reads as bad answers rather than as a bad setup.
+
 Caching is two-tier: a process-local LRU in front of the Redis tier shared by
 every replica (see `app.core.cache`). Embeddings are deterministic for a given
 (model, text), so entries never go stale — and because the model name is part
@@ -15,10 +31,23 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Protocol
 
+import httpx
+
 from app.core import cache
 from app.core.config import get_settings
+from app.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 _CACHE_NAMESPACE = "embed"
+
+# OpenAI accepts up to 2048 inputs per request; stay well under so a batch of
+# long chunks cannot trip the per-request token ceiling instead.
+_OPENAI_BATCH_SIZE = 128
+
+
+class EmbeddingError(RuntimeError):
+    """Raised when an embedding provider cannot produce vectors."""
 
 
 class EmbeddingProvider(Protocol):
@@ -31,7 +60,11 @@ class EmbeddingProvider(Protocol):
 
 @dataclass
 class LocalHashEmbeddingProvider:
-    """Deterministic bag-of-words hashing embeddings for offline development."""
+    """Deterministic bag-of-words hashing embeddings for offline development.
+
+    Similarity here is term overlap, not meaning. Kept so the test suite and a
+    keyless checkout still run end to end — not as a retrieval backend.
+    """
 
     model: str
     dimension: int
@@ -53,6 +86,131 @@ class LocalHashEmbeddingProvider:
         return [v / norm for v in vector]
 
 
+@dataclass
+class OpenAIEmbeddingProvider:
+    """OpenAI ``/v1/embeddings``, batched and retried.
+
+    ``dimension`` is sent as the ``dimensions`` request parameter rather than
+    being sliced locally, so OpenAI renormalizes the shortened vector — a
+    locally truncated one is not unit length and would distort cosine distance.
+    """
+
+    model: str
+    dimension: int
+    api_key: str
+    base_url: str = "https://api.openai.com/v1"
+    timeout: float = 60.0
+    max_attempts: int = 3
+    # Optional httpx transport override — lets tests drive the request/retry
+    # path without network, and allows a proxy or custom TLS in deployment.
+    transport: httpx.AsyncBaseTransport | None = None
+
+    async def embed(self, texts: list[str]) -> list[list[float]]:
+        if not texts:
+            return []
+        vectors: list[list[float]] = []
+        async with httpx.AsyncClient(timeout=self.timeout, transport=self.transport) as client:
+            for start in range(0, len(texts), _OPENAI_BATCH_SIZE):
+                batch = texts[start : start + _OPENAI_BATCH_SIZE]
+                vectors.extend(await self._embed_batch(client, batch))
+        return vectors
+
+    async def _embed_batch(self, client: httpx.AsyncClient, batch: list[str]) -> list[list[float]]:
+        # The API rejects empty strings; embed a single space so the caller
+        # keeps its positional alignment with the input list.
+        payload = {
+            "model": self.model,
+            "input": [text if text.strip() else " " for text in batch],
+            "dimensions": self.dimension,
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+
+        last_error: Exception | None = None
+        for attempt in range(1, self.max_attempts + 1):
+            try:
+                response = await client.post(
+                    f"{self.base_url}/embeddings", headers=headers, json=payload
+                )
+                # A 4xx that is not rate limiting is a bad request — retrying
+                # just sends the same bad request again.
+                if response.status_code not in (200, 429) and response.status_code < 500:
+                    raise EmbeddingError(
+                        f"OpenAI embeddings rejected the request "
+                        f"({response.status_code}): {response.text[:200]}"
+                    )
+                if response.status_code != 200:
+                    raise _RetryableEmbeddingError(
+                        f"OpenAI embeddings returned {response.status_code}: {response.text[:200]}"
+                    )
+                data = response.json()
+            except (httpx.HTTPError, _RetryableEmbeddingError) as e:
+                last_error = e
+                if attempt == self.max_attempts:
+                    break
+                logger.warning(
+                    "embedding_request_retrying",
+                    attempt=attempt,
+                    max_attempts=self.max_attempts,
+                    error=str(e),
+                )
+                continue
+
+            items = sorted(data.get("data", []), key=lambda d: d.get("index", 0))
+            if len(items) != len(batch):
+                raise EmbeddingError(
+                    f"OpenAI returned {len(items)} embeddings for {len(batch)} inputs"
+                )
+            return [[float(v) for v in item["embedding"]] for item in items]
+
+        raise EmbeddingError(
+            f"OpenAI embeddings failed after {self.max_attempts} attempts: {last_error}"
+        ) from last_error
+
+
+class _RetryableEmbeddingError(EmbeddingError):
+    """Transient failure (429 / 5xx) worth another attempt."""
+
+
+def build_embedding_provider() -> EmbeddingProvider:
+    """Select an embedding provider from settings.
+
+    ``auto`` (the default) prefers OpenAI when a key is present and falls back
+    to hashing with a loud warning, so a keyless checkout still boots but
+    nobody mistakes it for working retrieval.
+    """
+    settings = get_settings()
+    choice = (settings.embedding_provider or "auto").strip().lower()
+
+    if choice == "auto":
+        choice = "openai" if settings.openai_api_key else "local"
+        if choice == "local":
+            logger.warning(
+                "embedding_provider_degraded",
+                reason="no OPENAI_API_KEY configured",
+                effect="retrieval falls back to non-semantic hash embeddings",
+            )
+
+    if choice == "openai":
+        if not settings.openai_api_key:
+            raise EmbeddingError("EMBEDDING_PROVIDER=openai but OPENAI_API_KEY is not configured")
+        return OpenAIEmbeddingProvider(
+            model=settings.embedding_model,
+            dimension=settings.embedding_dimension,
+            api_key=settings.openai_api_key,
+        )
+
+    if choice == "local":
+        return LocalHashEmbeddingProvider(
+            model=settings.embedding_local_model,
+            dimension=settings.embedding_dimension,
+        )
+
+    raise EmbeddingError(f"Unknown embedding provider '{choice}' (expected auto|openai|local)")
+
+
 class EmbeddingService:
     """Embeds documents, memories, and queries behind one swappable interface."""
 
@@ -60,10 +218,7 @@ class EmbeddingService:
         self, provider: EmbeddingProvider | None = None, cache_size: int | None = None
     ) -> None:
         settings = get_settings()
-        self.provider = provider or LocalHashEmbeddingProvider(
-            model=settings.embedding_model,
-            dimension=settings.embedding_dimension,
-        )
+        self.provider = provider or build_embedding_provider()
         self.cache_size = cache_size or settings.embedding_cache_size
         self._cache: OrderedDict[str, list[float]] = OrderedDict()
 

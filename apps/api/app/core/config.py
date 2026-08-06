@@ -85,8 +85,20 @@ class Settings(BaseSettings):
     llm_provider: str | None = None
 
     # --- RAG / Embeddings ---
-    embedding_provider: str = "local"
-    embedding_model: str = "local-hash-embedding-v1"
+    # auto → OpenAI when OPENAI_API_KEY is set, else the offline hash provider
+    # (which has no semantic content — see rag/embeddings/service.py).
+    # Force one with "openai" or "local".
+    embedding_provider: str = "auto"
+    embedding_model: str = "text-embedding-3-small"
+    # Model name recorded alongside hash vectors. Distinct from
+    # `embedding_model` so switching providers cannot leave rows claiming to be
+    # OpenAI vectors when they are hashes — the reindex script tells them apart
+    # by this name (see scripts/reindex_embeddings.py).
+    embedding_local_model: str = "local-hash-embedding-v1"
+    # Must match the vector(N) column width in migration 0002. text-embedding-3-*
+    # are Matryoshka models, so they serve this width natively via the
+    # `dimensions` request parameter — changing it requires a schema migration
+    # AND a full reindex.
     embedding_dimension: int = 384
     embedding_cache_size: int = 2048
     rag_chunk_size: int = 1000

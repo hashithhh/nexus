@@ -31,6 +31,10 @@ os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("CACHE_ENABLED", "false")
 os.environ.setdefault("RATE_LIMIT_ENABLED", "false")
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
+# Pin the offline provider explicitly. EMBEDDING_PROVIDER defaults to "auto",
+# which resolves to OpenAI whenever a key is present — and the line above sets
+# a fake one, so without this the suite would make real network calls.
+os.environ.setdefault("EMBEDDING_PROVIDER", "local")
 
 import app.models  # noqa: F401  (registers all models on Base.metadata)
 from app.db.base import Base
