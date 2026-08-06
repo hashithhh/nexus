@@ -1,0 +1,34 @@
+# Production overlay: adds TLS termination in front of the stack.
+#
+#   cp .env.example .env   # then set DOMAIN, JWT_SECRET, OPENAI_API_KEY, etc.
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+#
+# docker-compose.yml already binds api/web/postgres/redis to 127.0.0.1 only
+# (see the *_BIND comments there) — this file's only job is to add the one
+# thing allowed to be reachable from the internet.
+#
+# Caddy needs a real, publicly resolvable DOMAIN pointed at this host to
+# obtain a Let's Encrypt certificate automatically. That domain and DNS
+# record are external to this repo — see infra/caddy/Caddyfile and
+# docs/DEPLOYMENT.md for what to do if you don't have one yet (e.g. a cloud
+# load balancer or Cloudflare terminating TLS in front of this instead).
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    env_file: [.env]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    networks: [research-net]
+
+volumes:
+  caddy_data:
+  caddy_config:
