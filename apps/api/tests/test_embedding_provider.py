@@ -63,6 +63,48 @@ def test_auto_falls_back_to_local_without_key(monkeypatch):
         reset_settings_cache()
 
 
+def test_auto_fails_loudly_without_key_in_production(monkeypatch):
+    """The one env where a silent, wrong-answer fallback is unacceptable."""
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "auto")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    reset_settings_cache()
+    try:
+        with pytest.raises(EmbeddingError, match="non-semantic"):
+            build_embedding_provider()
+    finally:
+        monkeypatch.delenv("ENV", raising=False)
+        reset_settings_cache()
+
+
+def test_auto_fails_loudly_without_key_in_staging(monkeypatch):
+    monkeypatch.setenv("ENV", "staging")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "auto")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    reset_settings_cache()
+    try:
+        with pytest.raises(EmbeddingError, match="non-semantic"):
+            build_embedding_provider()
+    finally:
+        monkeypatch.delenv("ENV", raising=False)
+        reset_settings_cache()
+
+
+def test_explicit_local_provider_is_still_honoured_in_production(monkeypatch):
+    """The failure above is about *silent* auto-degrade, not about the local
+    provider existing at all — a deliberate keyword-only deployment must
+    still be possible."""
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    reset_settings_cache()
+    try:
+        assert isinstance(build_embedding_provider(), LocalHashEmbeddingProvider)
+    finally:
+        monkeypatch.delenv("ENV", raising=False)
+        reset_settings_cache()
+
+
 def test_explicit_openai_without_key_fails_loudly(monkeypatch):
     monkeypatch.setenv("EMBEDDING_PROVIDER", "openai")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

@@ -35,6 +35,7 @@ from app.core.observability import (
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.redis import close_redis, get_redis
 from app.db.session import create_database_schema, dispose_engine
+from app.rag.embeddings.service import EmbeddingError, build_embedding_provider
 
 
 @asynccontextmanager
@@ -50,6 +51,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("database_schema_ready")
     except Exception as e:
         logger.exception("database_schema_initialization_failed", error=str(e))
+        raise
+
+    # Fail the whole process at boot, not the first RAG request, when
+    # EMBEDDING_PROVIDER=auto would silently degrade to non-semantic hash
+    # embeddings in staging/production (see build_embedding_provider()).
+    # Explicit EMBEDDING_PROVIDER=local is unaffected and does not raise.
+    try:
+        build_embedding_provider()
+        logger.info("embedding_provider_ready")
+    except EmbeddingError as e:
+        logger.exception("embedding_provider_misconfigured", error=str(e))
         raise
 
     # Warm the Redis connection so connection errors surface early.

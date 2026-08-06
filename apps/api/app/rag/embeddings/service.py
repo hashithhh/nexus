@@ -187,6 +187,20 @@ def build_embedding_provider() -> EmbeddingProvider:
     if choice == "auto":
         choice = "openai" if settings.openai_api_key else "local"
         if choice == "local":
+            if settings.env in ("staging", "production"):
+                # A silent fallback here is the worst failure mode this app
+                # has: retrieval keeps returning answers, they are just
+                # wrong, and nothing in the response says why. Refuse to
+                # boot instead. EMBEDDING_PROVIDER=local (not "auto") is
+                # still honoured everywhere — this only blocks the *silent*
+                # degrade, not a deliberate keyword-only deployment.
+                raise EmbeddingError(
+                    "EMBEDDING_PROVIDER=auto resolved to the non-semantic "
+                    "hash provider because OPENAI_API_KEY is not configured. "
+                    f"Refusing to serve retrieval this way in env={settings.env!r}. "
+                    "Set OPENAI_API_KEY, or set EMBEDDING_PROVIDER=local "
+                    "explicitly if a keyword-only deployment is intentional."
+                )
             logger.warning(
                 "embedding_provider_degraded",
                 reason="no OPENAI_API_KEY configured",
