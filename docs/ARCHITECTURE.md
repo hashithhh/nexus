@@ -30,17 +30,13 @@
    └───┬────────┬──────┘          └──────┬────────────┘         └────────────────────┘
        │        │                        │
   ┌────▼──┐  ┌──▼────────────────────────▼──────────────────────────────┐
-  │Memory │  │   Memory tier (episodic / semantic / procedural / KG)     │
-  └───────┘  └──┬───────────────┬───────────────┬────────────────────────┘
-               │               │               │
-         ┌─────▼─────┐   ┌─────▼─────┐    ┌─────▼─────┐
-         │ PostgreSQL│   │   Redis   │    │   Neo4j   │
-         └───────────┘   └───────────┘    └───────────┘
-                                                   │
-                                            ┌──────▼──────┐
-                                            │  Weaviate   │
-                                            │  (vectors)  │
-                                            └─────────────┘
+  │Memory │  │  Memory tier (extract → evolve → rank → fuse, durable)    │
+  └───────┘  └──────────────┬──────────────────────┬─────────────────────┘
+                            │                      │
+                    ┌───────▼───────┐      ┌───────▼───────┐
+                    │  PostgreSQL   │      │     Redis     │
+                    │  + pgvector   │      │  cache tier   │
+                    └───────────────┘      └───────────────┘
 ```
 
 ## Module boundaries (per phase)
@@ -72,10 +68,16 @@
 
 ## Data ownership
 
-- **PostgreSQL** = system of record (users, tasks, plans, runs, evaluations).
-- **Redis** = session cache, pub/sub message bus, rate limiting.
-- **Neo4j** = knowledge graph / relational memory.
-- **Weaviate** = vector embeddings for RAG and semantic memory.
+- **PostgreSQL** = the system of record, and the only one. Users, workspaces,
+  sessions, documents, chunks, memories, attribution runs — plus every vector,
+  via pgvector (`vector(384)` with an HNSW cosine index).
+- **Redis** = shared embedding cache, rate-limit counters, leader lock.
+
+A single store keeps a retrieved chunk, its embedding, and its causal
+attribution in one transaction and one join. Neo4j and Weaviate were listed
+here and ran in compose until 2026-08-06 without a single line of code ever
+connecting to them — no driver was even declared as a dependency. They were
+removed rather than left as an implied capability.
 
 ## API design
 

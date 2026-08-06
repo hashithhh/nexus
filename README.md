@@ -13,20 +13,30 @@ evaluation, and long-horizon task execution.
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                        Next.js 14 Web App                        │
-│            (App Router · Tailwind · shadcn/ui · React Flow)       │
+│           (App Router · Tailwind · shadcn/ui · React Flow)       │
+│      Chat · Knowledge · Memory · Agent graph · Workspaces        │
 └───────────────────────────────┬──────────────────────────────────┘
-                                │ HTTPS / JWT
+                                │ HTTPS / JWT · SSE stream
 ┌───────────────────────────────▼──────────────────────────────────┐
-│                      FastAPI Backend (async)                      │
-│   Auth · Agents · Memory · RAG · Research · Evaluation · Quantum  │
-└──┬──────────┬───────────────┬───────────────┬─────────────────┬──┘
-   │          │               │               │                 │
-┌──▼───┐  ┌───▼────┐   ┌──────▼─────┐  ┌──────▼─────┐   ┌───────▼─────┐
-│Postgr│  │ Redis  │   │   Neo4j    │  │  Weaviate  │   │  Prom/Graf  │
-│ esQL │  │ cache/ │   │ KG memory  │  │  vectors   │   │ observability│
-│      │  │  pubsub│   │            │  │            │   │             │
-└──────┘  └────────┘   └────────────┘  └────────────┘   └─────────────┘
+│                      FastAPI Backend (async)                     │
+│    Auth · Agents · Documents · Memory · Sessions · Workspaces    │
+│                                                                  │
+│   ┌──────────────────────────────────────────────────────────┐   │
+│   │   Retrieve → Answer → Causal attribution (off-path)      │   │
+│   │   necessity / sufficiency per claim, not just citations  │   │
+│   └──────────────────────────────────────────────────────────┘   │
+└─────────────────┬──────────────────────────┬─────────────────────┘
+                  │                          │
+          ┌───────▼────────┐        ┌────────▼───────┐
+          │   PostgreSQL   │        │     Redis      │
+          │   + pgvector   │        │  cache tier    │
+          │  (all state)   │        │                │
+          └────────────────┘        └────────────────┘
 ```
+
+Two datastores, two application containers. The API also exposes `/metrics` in
+Prometheus format — scrape it with whatever you already run; no observability
+stack ships in the compose file.
 
 ## Monorepo layout
 
@@ -38,7 +48,6 @@ mvp_1/
 ├── packages/                # Shared types, schemas, config
 │   ├── ts-types/            # Shared TypeScript types
 │   └── api-contracts/       # OpenAPI-generated client types
-├── infra/                   # Docker, k8s, prometheus, grafana
 ├── .github/workflows/       # CI/CD
 ├── scripts/                 # Dev helpers
 └── docs/                    # Architecture & ADRs
@@ -50,12 +59,11 @@ mvp_1/
 |--------------|------------|
 | Frontend     | Next.js 14 (App Router), TypeScript, Tailwind, React Flow, Zustand, shadcn/ui |
 | Backend      | FastAPI, Python 3.12, Pydantic v2, async |
-| AI           | LangGraph, LangChain, LiteLLM (OpenAI / Claude / Llama / Qwen / GLM) |
-| Relational   | PostgreSQL (async via SQLAlchemy + asyncpg) |
-| Cache/Broker | Redis |
-| Graph        | Neo4j |
-| Vectors      | Weaviate |
-| Infra        | Docker, Docker Compose, Kubernetes, GitHub Actions, Prometheus, Grafana |
+| LLM calls    | Direct HTTP via `httpx` — OpenAI-compatible + Anthropic Messages. No orchestration framework. |
+| Embeddings   | OpenAI `text-embedding-3-small` at 384 dims (Matryoshka), with an offline hash provider for tests |
+| Relational   | PostgreSQL + pgvector (async via SQLAlchemy + asyncpg) — documents, chunks, vectors, memory, attribution |
+| Cache        | Redis — shared embedding cache, rate limiting, leader lock |
+| Infra        | Docker, Docker Compose, GitHub Actions |
 
 ## Quick start
 
@@ -66,17 +74,22 @@ mvp_1/
 ### 1. Configure
 ```bash
 cp .env.example .env
-# edit .env (set a real JWT_SECRET)
+# edit .env: set a real JWT_SECRET, and an OPENAI_API_KEY for real retrieval
 ```
+
+> **Set `OPENAI_API_KEY`.** Without it the app still runs, but embeddings fall
+> back to a local hash provider that has no semantic content — document search
+> degrades to keyword matching and synonyms stop retrieving. Startup logs
+> `embedding_provider_degraded` when this happens. If you add the key after
+> ingesting documents, re-embed them:
+> `cd apps/api && python scripts/reindex_embeddings.py`
 
 ### 2. Run the whole stack
 ```bash
 docker compose up --build
 ```
 - Web: http://localhost:3000
-- API: http://localhost:8000  (docs at `/docs`)
-- Grafana: http://localhost:3001 (admin/admin)
-- Prometheus: http://localhost:9090
+- API: http://localhost:8000  (docs at `/docs`, metrics at `/metrics`)
 
 ### 3. Register & sign in
 Open the web app, register a user, and you'll land on the dashboard.

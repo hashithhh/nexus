@@ -1,20 +1,25 @@
 # Deployment
 
-Phase 1 ships with three deployment paths, in increasing order of "production":
+Two paths:
 
-1. **Docker Compose** — local dev / single-host staging.
-2. **Kubernetes** — production-shape manifests.
-3. **CI/CD** — GitHub Actions builds + tests on every push.
+1. **Docker Compose** — local dev and single-host staging.
+2. **CI/CD** — GitHub Actions builds + tests on every push.
+
+Kubernetes manifests lived in `infra/k8s/` until 2026-08-06 and were removed
+before launch. They described a single-instance topology — the same thing
+compose already does — for a product with no users, and every change to the
+compose stack had to be mirrored into nine YAML files nobody applied.
+Recoverable from git history when there is a cluster to run them on.
 
 ---
 
-## 1. Docker Compose (recommended for getting started)
+## 1. Docker Compose
 
-Brings up the full stack: PostgreSQL, Redis, Neo4j, Weaviate, the API, the web
-app, plus Prometheus and Grafana.
+Brings up four services: PostgreSQL (with pgvector), Redis, the API, and the
+web app.
 
 ```bash
-cp .env.example .env          # then set a real JWT_SECRET
+cp .env.example .env          # set a real JWT_SECRET and an OPENAI_API_KEY
 docker compose up --build
 ```
 
@@ -22,35 +27,15 @@ docker compose up --build
 |-------------|------------------------------------|
 | Web         | http://localhost:3000              |
 | API docs    | http://localhost:8000/docs         |
-| Grafana     | http://localhost:3001 (admin/admin)|
-| Prometheus  | http://localhost:9090              |
-| Neo4j       | http://localhost:7474              |
-| Weaviate    | http://localhost:8080              |
+| Metrics     | http://localhost:8000/metrics      |
+
+Without `OPENAI_API_KEY` the app boots but embeddings degrade to a
+non-semantic hash provider; see the note in the root README.
 
 ### Hot-reload dev variant
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ```
-
----
-
-## 2. Kubernetes
-
-Manifests live in [`infra/k8s/`](../infra/k8s). Apply in order:
-
-```bash
-kubectl apply -f infra/k8s/namespace.yml
-kubectl apply -f infra/k8s/configmap.yml -f infra/k8s/secret.yml
-kubectl apply -f infra/k8s/postgres-statefulset.yml -f infra/k8s/redis-statefulset.yml
-kubectl apply -f infra/k8s/api-deployment.yml -f infra/k8s/web-deployment.yml
-kubectl apply -f infra/k8s/ingress.yml
-```
-
-> ⚠️ `infra/k8s/secret.yml` contains **placeholder** base64 only. In a real
-> cluster use sealed-secrets / external-secrets / Vault.
-
-Images are built from the CI pipeline (see below); tag them with your registry
-and update the Deployment `image:` fields before applying.
 
 ---
 
@@ -100,19 +85,21 @@ RECALIBRATION_TRAINING_ENABLED=true  # safe on every replica; only one trains
 ```
 
 **Not included:** no load balancer, ingress, or autoscaling configuration ships
-with this repo. The Kubernetes manifests above describe a single-instance
-topology. What Phase 7 delivered is the *application-level* safety that makes
-scaling out correct — the infrastructure to actually do it is still yours to
-write.
+with this repo, and the compose file describes a single-instance topology. What
+Phase 7 delivered is the *application-level* safety that makes scaling out
+correct — the infrastructure to actually do it is still yours to write.
 
 Sticky sessions are not required. The only long-lived connections are the SSE
 agent stream and the workspace WebSocket, both of which reconnect cleanly.
 
 ## Observability
 
-- **Metrics**: API exposes `/metrics` (Prometheus format). Grafana is
-  pre-provisioned with a Prometheus datasource and an "API Overview" dashboard
-  (requests/s, p95 latency, in-flight requests).
+- **Metrics**: API exposes `/metrics` (Prometheus format) with requests/s, p95
+  latency, and in-flight requests. Point an existing Prometheus at it — no
+  scraper or dashboard ships in this repo. A bundled Prometheus + Grafana pair
+  was removed on 2026-08-06: two containers and a provisioned dashboard is a
+  lot of moving parts to carry pre-launch when the endpoint is standard and
+  every host already has somewhere to send it.
 - **Tracing**: OpenTelemetry export is opt-in — set `ENABLE_OTEL=true` and
   `OTEL_EXPORTER_OTLP_ENDPOINT` to an OTLP collector.
 - **Logs**: structured JSON in production, pretty console in development. Every
