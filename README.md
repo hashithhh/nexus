@@ -74,15 +74,17 @@ mvp_1/
 ### 1. Configure
 ```bash
 cp .env.example .env
-# edit .env: set a real JWT_SECRET, and an OPENAI_API_KEY for real retrieval
+# edit .env: set a real JWT_SECRET (32+ characters), and an OPENAI_API_KEY
 ```
 
-> **Set `OPENAI_API_KEY`.** Without it the app still runs, but embeddings fall
-> back to a local hash provider that has no semantic content — document search
-> degrades to keyword matching and synonyms stop retrieving. Startup logs
-> `embedding_provider_degraded` when this happens. If you add the key after
-> ingesting documents, re-embed them:
-> `cd apps/api && python scripts/reindex_embeddings.py`
+> **Set `OPENAI_API_KEY`.** In local `ENV=development` the app still runs
+> without it — embeddings fall back to a local hash provider with no semantic
+> content, so document search degrades to keyword matching and synonyms stop
+> retrieving (startup logs `embedding_provider_degraded`). In `ENV=staging`
+> or `ENV=production` this is no longer a silent degrade: the app **refuses
+> to start** with `EMBEDDING_PROVIDER=auto` and no key, rather than serving
+> broken retrieval with no visible error. If you add the key after ingesting
+> documents, re-embed them: `cd apps/api && python scripts/reindex_embeddings.py`
 
 ### 2. Run the whole stack
 ```bash
@@ -90,6 +92,11 @@ docker compose up --build
 ```
 - Web: http://localhost:3000
 - API: http://localhost:8000  (docs at `/docs`, metrics at `/metrics`)
+
+Postgres/Redis/API/web all bind to `127.0.0.1` only by default — fine for
+this quick start, but see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the
+HTTPS reverse-proxy overlay (`docker-compose.prod.yml`) needed before
+putting this on a real host with internet traffic.
 
 ### 3. Register & sign in
 Open the web app, register a user, and you'll land on the dashboard.

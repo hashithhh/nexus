@@ -144,6 +144,67 @@ unsupported claims after the fact — which the grounding toggle now does.
 Verified: 232 backend tests, 16 e2e tests, `tsc --noEmit` clean, ruff and
 ESLint clean. mypy 60 errors — down from 64, none in changed files.
 
+## Production hardening — 2026-08-07
+
+A follow-up pass closed the deployment blockers the 2026-08-06 audit left
+open, scoped strictly to what blocks a real deployment — no product features.
+
+**Security.** `SecurityHeadersMiddleware` adds HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`, and a locked-down `Permissions-Policy`
+to every response. `JWT_SECRET`'s minimum rose from 16 to 32 characters,
+matching what `.env.example` already told people to use. `GET /metrics`
+accepts an optional `METRICS_TOKEN` bearer-token gate (open by default, for
+container-internal scraping). `app/core/audit.record()` — built during Phase
+9 groundwork but never called from anywhere — is now wired into
+register/login/logout/refresh and every workspace create/update/delete/
+membership/role-change endpoint, each write landing in the same transaction
+as the change it records.
+
+**Refresh-token revocation.** New `app/core/token_revocation`: a Redis
+denylist keyed by JWT `jti`, fail-open and circuit-broken like the existing
+rate limiter and cache (a Redis outage narrows the revocation window rather
+than locking out every user). `POST /auth/logout` now actually does
+something — it revokes the supplied refresh token — and the frontend's
+`logout()` now actually calls it (previously client-side only; the backend
+endpoint existed but nothing invoked it).
+
+**Embeddings fail loudly instead of silently degrading.**
+`build_embedding_provider()` used to log a warning and keep going whenever
+`EMBEDDING_PROVIDER=auto` resolved to the non-semantic hash provider. It now
+raises in `staging`/`production` — dev/test still boot keyless, and an
+explicit `EMBEDDING_PROVIDER=local` is honoured everywhere as a deliberate
+choice, not a silent accident. `main.py`'s `lifespan` calls it once at
+startup so a misconfigured deployment fails at boot, not on the first RAG
+request.
+
+**Infrastructure.** New `docker-compose.prod.yml` adds Caddy for TLS
+termination (automatic Let's Encrypt via a `DOMAIN` env var — the one thing
+this repo cannot supply for you: a real domain with DNS pointed at the host).
+`docker-compose.yml`'s `postgres`/`redis`/`api`/`web` now bind to `127.0.0.1`
+by default rather than `0.0.0.0`, since Compose concatenates `ports:` across
+`-f` files instead of letting an overlay retract them — the base file had to
+change for the proxy to mean anything.
+
+**Docker/dependency hygiene.** `apps/api/Dockerfile` now runs as a non-root
+user and installs from a new `requirements.lock.txt` (exact pins) instead of
+re-deriving an unpinned list from `pyproject.toml` on every build.
+`apps/web/Dockerfile` switched `npm install` → `npm ci`, which immediately
+surfaced a genuine, pre-existing bug: `apps/web/package-lock.json` didn't
+satisfy `apps/web/package.json` (missing transitive entries, and React
+resolving to 18.3.1 against a `"react": "19"` declaration). Repaired by
+regenerating the lockfile standalone. `npm install` had been tolerating this
+silently; anyone's first clean `npm ci` — this repo's own frontend CI runs
+one — would have hit it.
+
+Verified live: brought up the full `docker-compose.prod.yml` stack (fresh
+image builds, real Postgres/Redis/Caddy) and exercised it end-to-end over
+HTTPS — register, login, logout-then-refresh-rejected (revocation working
+against real Redis, not a test double), document upload, hybrid vector
+search, and a grounded agent answer with citation. `audit_log` rows
+confirmed written. Backend test count grew from 232 to 243; ruff and mypy
+clean on every touched file, `tsc`/ESLint/`next build` clean, 16/16 e2e
+tests pass.
+
 ## Note on phase numbering
 
 Phase 6 was originally scoped as *Multi-Agent Collaboration*. What was actually
