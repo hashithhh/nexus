@@ -63,16 +63,6 @@ class Settings(BaseSettings):
     # --- Redis ---
     redis_url: RedisDsn = RedisDsn.build(scheme="redis", host="redis", port=6379, path="/0")
 
-    # --- Neo4j ---
-    neo4j_uri: str = "bolt://neo4j:7687"
-    neo4j_user: str = "neo4j"
-    neo4j_password: str = "neo4jpassword"
-
-    # --- Weaviate ---
-    weaviate_url: str = "http://weaviate:8080"
-    weaviate_grpc_url: str = "http://weaviate:50051"
-    weaviate_api_key: str | None = None
-
     # --- LLM Providers ---
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
