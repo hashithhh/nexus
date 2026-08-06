@@ -20,7 +20,6 @@ from app.api.routers import (
     documents,
     health,
     memories,
-    memory_pipeline,
     sessions,
     workspaces,
 )
@@ -105,7 +104,6 @@ def create_app() -> FastAPI:
     api_router.include_router(documents.router)
     api_router.include_router(memories.router)
     api_router.include_router(sessions.router)
-    api_router.include_router(memory_pipeline.router)
     api_router.include_router(workspaces.router)
     api_router.include_router(collab.router)
     api_router.include_router(attribution.router)
