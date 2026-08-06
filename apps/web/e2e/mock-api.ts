@@ -73,7 +73,14 @@ const DOCUMENT = {
   ],
 };
 
-/** SSE body exercising the full v2 event protocol. */
+/** Server turn id — addresses the attribution measured for this answer. */
+const MESSAGE_ID = "11111111-1111-4111-8111-111111111111";
+
+/**
+ * SSE body exercising the full v2 event protocol. Every frame carries
+ * `message_id` at the envelope's top level, as the real protocol does — the
+ * client reads it from there, not from the payload.
+ */
 const STREAM_BODY = [
   'event: meta\ndata: {"agent_name":"ResearchAgent","model_used":"gpt-4o"}',
   'event: thinking\ndata: {"text":"Comparing retrieval strategies."}',
@@ -84,7 +91,63 @@ const STREAM_BODY = [
   'event: delta\ndata: {"text":"with a shared substrate [1]."}',
   'event: done\ndata: {"usage":{"total_tokens":128}}',
   "",
-].join("\n\n");
+]
+  .map((frame) =>
+    frame.startsWith("event:")
+      ? frame.replace(/^data: \{/m, `data: {"message_id":"${MESSAGE_ID}",`)
+      : frame,
+  )
+  .join("\n\n");
+
+/**
+ * Attribution for the streamed answer. The two claims are deliberately split:
+ * one well-grounded, one that nothing retrieved supports — that pairing is
+ * what the grounding view exists to show.
+ */
+const ANSWER_TEXT = "Multi-agent memory works best with a shared substrate [1].";
+const ATTRIBUTION = {
+  run_id: "22222222-2222-4222-8222-222222222222",
+  message_id: MESSAGE_ID,
+  status: "complete",
+  route: "documents",
+  query: "How does multi-agent memory work?",
+  answer: ANSWER_TEXT,
+  created_at: "2026-07-05T10:00:00Z",
+  completed_at: "2026-07-05T10:00:02Z",
+  claims: [
+    {
+      claim_index: 0,
+      text: "Multi-agent memory works best",
+      char_start: 0,
+      char_end: 29,
+      support_score: 0.82,
+      supported: true,
+      sources: [
+        {
+          retrieval_id: "33333333-3333-4333-8333-333333333333",
+          chunk_id: "c-1",
+          document_id: "d-1",
+          filename: "memory-survey.pdf",
+          excerpt: "Agents share one memory substrate, so context compounds.",
+          rank: 0,
+          causal_score: 0.74,
+          necessity: 0.61,
+          sufficiency: 0.55,
+        },
+      ],
+    },
+    {
+      claim_index: 1,
+      text: " with a shared substrate [1].",
+      char_start: 29,
+      char_end: 58,
+      support_score: 0.12,
+      supported: false,
+      sources: [],
+    },
+  ],
+  unsupported_claim_count: 1,
+};
 
 interface MockWorkspace {
   id: string;
@@ -369,6 +432,10 @@ export async function mockApi(page: Page) {
 
     if (path === "/documents" && method === "GET") {
       return json(200, { items: [DOCUMENT] });
+    }
+
+    if (path === `/attribution/${MESSAGE_ID}` && method === "GET") {
+      return json(200, ATTRIBUTION);
     }
 
     if (path === "/health") return json(200, { message: "ok" });
