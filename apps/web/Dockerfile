@@ -6,7 +6,7 @@ FROM node:20-alpine AS base
 FROM base AS deps
 WORKDIR /app
 COPY apps/web/package.json apps/web/package-lock.json* ./
-RUN npm install --no-audit --no-fund
+RUN npm ci --no-audit --no-fund
 
 # ----- builder -------------------------------------------------------------
 FROM base AS builder
