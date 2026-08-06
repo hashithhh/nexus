@@ -32,6 +32,7 @@ from app.core.observability import (
     RequestIdMiddleware,
     configure_otel,
 )
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.redis import close_redis, get_redis
 from app.db.session import create_database_schema, dispose_engine
 
@@ -87,6 +88,7 @@ def create_app() -> FastAPI:
 
     # --- Middleware (outermost first) ---
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(MetricsMiddleware)
     app.add_middleware(
         CORSMiddleware,

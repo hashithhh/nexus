@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # --- JWT / Auth ---
-    jwt_secret: str = Field(min_length=16)
+    jwt_secret: str = Field(min_length=32)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
@@ -190,6 +190,11 @@ class Settings(BaseSettings):
     otel_service_name: str = "research-api"
     enable_otel: bool = False
     prometheus_multiproc_dir: str | None = None
+    # Bearer token required to read /metrics. Unset (the default) leaves the
+    # endpoint open, which is fine for a container-internal Prometheus scrape
+    # but must be set whenever the API's port is reachable from outside the
+    # deployment network.
+    metrics_token: str | None = None
 
     # --- Derived properties ---
     @property
@@ -241,8 +246,12 @@ class Settings(BaseSettings):
     @field_validator("jwt_secret")
     @classmethod
     def _validate_secret(cls, v: str) -> str:
-        if len(v) < 16:
-            raise ValueError("JWT_SECRET must be at least 16 characters")
+        # 32 chars matches the guidance in .env.example — enough entropy that
+        # a brute-forced HS256 secret isn't a realistic attack even if it
+        # somehow leaked (it also should never be brute-forceable in the
+        # first place; this is a floor, not the whole defense).
+        if len(v) < 32:
+            raise ValueError("JWT_SECRET must be at least 32 characters")
         # Refuse the obvious placeholder used in the example file.
         if v.startswith("change-me"):
             raise ValueError("JWT_SECRET must be changed from the default placeholder")
