@@ -19,7 +19,7 @@ Brings up four services: PostgreSQL (with pgvector), Redis, the API, and the
 web app.
 
 ```bash
-cp .env.example .env          # set a real JWT_SECRET and an OPENAI_API_KEY
+cp .env.example .env          # set a real JWT_SECRET (32+ chars) and an OPENAI_API_KEY
 docker compose up --build
 ```
 
@@ -29,13 +29,52 @@ docker compose up --build
 | API docs    | http://localhost:8000/docs         |
 | Metrics     | http://localhost:8000/metrics      |
 
-Without `OPENAI_API_KEY` the app boots but embeddings degrade to a
-non-semantic hash provider; see the note in the root README.
+`postgres`, `redis`, `api`, and `web` all publish to `127.0.0.1` only (not
+`0.0.0.0`) — the ports above work from the machine running Compose, but
+nothing on the network can reach them directly. That is deliberate: the only
+thing meant to be internet-facing is the reverse proxy (see below). Override
+`API_BIND` / `WEB_BIND` / `POSTGRES_BIND` / `REDIS_BIND` if a given
+deployment genuinely needs a different bind address.
+
+Without `OPENAI_API_KEY`, `EMBEDDING_PROVIDER=auto` (the default) falls back
+to a non-semantic hash provider **in development and test only** — see the
+note in the root README. In `ENV=staging` or `ENV=production` the app
+refuses to start with that combination instead of silently serving broken
+retrieval; set `OPENAI_API_KEY`, or set `EMBEDDING_PROVIDER=local` explicitly
+if a keyword-only deployment is genuinely intended.
 
 ### Hot-reload dev variant
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 ```
+
+---
+
+## 2. HTTPS / reverse proxy
+
+`docker-compose.prod.yml` adds a Caddy service that terminates TLS and
+reverse-proxies to `web` (everything) and `api` (`/api/*`, which also covers
+the SSE agent stream and the workspace WebSocket — see
+`infra/caddy/Caddyfile`):
+
+```bash
+cp .env.example .env
+# set DOMAIN=your-real-domain.example, plus JWT_SECRET, OPENAI_API_KEY, etc.
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+```
+
+**What this repo cannot do for you:** `DOMAIN` has to be a real, publicly
+resolvable domain with a DNS A/AAAA record pointed at the host's IP before
+Caddy can obtain a Let's Encrypt certificate automatically. Without one,
+Caddy falls back to serving plain HTTP on `:80` (usable for local testing, or
+behind a cloud load balancer / Cloudflare that terminates TLS itself instead
+of Caddy — point that at port 80 and skip the Caddy service entirely if so).
+Registering a domain and pointing DNS at your host is outside what any
+config change here can provide.
+
+`api`/`web`/`postgres`/`redis` stay bound to `127.0.0.1` per above, so Caddy
+(reachable on the internal `research-net` network regardless of host port
+bindings) is the only container-facing service exposed to the internet.
 
 ---
 
@@ -99,11 +138,41 @@ agent stream and the workspace WebSocket, both of which reconnect cleanly.
   scraper or dashboard ships in this repo. A bundled Prometheus + Grafana pair
   was removed on 2026-08-06: two containers and a provisioned dashboard is a
   lot of moving parts to carry pre-launch when the endpoint is standard and
-  every host already has somewhere to send it.
+  every host already has somewhere to send it. Set `METRICS_TOKEN` and the
+  scraper must send `Authorization: Bearer <token>` — required once the API
+  port is reachable from anywhere the scraper isn't.
 - **Tracing**: OpenTelemetry export is opt-in — set `ENABLE_OTEL=true` and
   `OTEL_EXPORTER_OTLP_ENDPOINT` to an OTLP collector.
 - **Logs**: structured JSON in production, pretty console in development. Every
   log line carries a `request_id` for correlation.
+
+---
+
+## Security
+
+- **Every response** carries HSTS, `X-Content-Type-Options`, `X-Frame-Options`,
+  `Referrer-Policy`, and a locked-down `Permissions-Policy`
+  (`SecurityHeadersMiddleware`).
+- **JWT_SECRET must be at least 32 characters** — the app refuses to start
+  otherwise, and refuses the placeholder value from `.env.example` even at
+  32+ characters.
+- **Refresh tokens are revocable.** `POST /auth/logout` denylists the
+  supplied refresh token in Redis (TTL matches the token's remaining life);
+  a revoked token is rejected by `POST /auth/refresh`. Fails open like the
+  rate limiter and cache — a Redis outage does not lock users out, it just
+  narrows the window in which a revoked-but-unexpired token would still work.
+- **Security-relevant actions are audited.** User registration, login,
+  logout, token refresh, and workspace create/update/delete/membership/role
+  changes each write an append-only row to `audit_log` (migration `0012`),
+  in the same transaction as the change itself.
+- **Both Docker images run as non-root** (`appuser`/`nextjs`, uid 1001).
+- **Backend dependencies are pinned exactly** in `apps/api/requirements.lock.txt`
+  (see that file for how to regenerate it); the frontend Docker build uses
+  `npm ci` against `apps/web/package-lock.json`, not `npm install`.
+- **Embeddings fail loudly, not silently, in staging/production.** If
+  `EMBEDDING_PROVIDER=auto` would resolve to the non-semantic hash provider
+  (no `OPENAI_API_KEY`) in `ENV=staging` or `ENV=production`, the app refuses
+  to start rather than serving degraded retrieval with no visible error.
 
 ---
 
