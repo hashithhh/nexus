@@ -72,6 +72,78 @@ granularity stays valid, and deleting it would only mean rediscovering it if
 plugins are ever revisited. The implementation is recoverable from git history
 at `da5c331`.
 
+## MVP scope reduction — 2026-08-06
+
+A pre-launch audit cut the product to what the core story actually needs:
+*fast, trustworthy, evidence-backed research with persistent knowledge.*
+
+**The headline fix.** `LocalHashEmbeddingProvider` was the only embedding
+implementation in the tree, and `settings.embedding_provider` was read by zero
+lines of code. Every "semantic" search was signed bag-of-words hashing — "car"
+and "automobile" scored zero similarity. This sat under document RAG, memory
+ranking (`memory_ranking_similarity_weight: 0.55`), and 30% of attribution's
+`support()` blend. Fixed by adding `OpenAIEmbeddingProvider` and a real
+`build_embedding_provider()` factory, defaulting to `auto` (OpenAI when a key
+is present, hash with a loud warning otherwise).
+
+`text-embedding-3-small` is requested at 384 dimensions via the `dimensions`
+parameter rather than truncated locally — the `vector(384)` column and its HNSW
+index are unchanged, so adopting real embeddings needs **no schema migration**.
+Existing rows are dimensionally valid but semantically stale; re-embed them
+with `python scripts/reindex_embeddings.py`.
+
+**Removed.** Each of these was verified unreferenced before deletion:
+
+| Removed | Why |
+|---|---|
+| Typed-memory taxonomy (`base`/`episodic`/`semantic`/`procedural`/`store`/`service`/`types`) | ~620 LOC, a second memory system nothing outside the package imported |
+| `routers/memory_pipeline.py` + its 9 schemas | 4 endpoints, zero frontend callers; the pipeline is already invoked internally by `base_agent` |
+| `app/integrations/` | 199 LOC connector layer with no integrations built on it |
+| Neo4j + Weaviate (compose, config, docs) | Ran as containers with volumes and appeared in the architecture diagram; **no driver was ever declared and no code connected to them** |
+| Prometheus + Grafana containers | `/metrics` still ships — the scraper and dashboard did not earn two containers pre-launch |
+| `infra/k8s/` (9 manifests) | Described the single-instance topology compose already provides |
+
+**Kept, against the audit's initial call.** `core/leader.py` is load-bearing —
+`attribution/trainer.py` holds the cluster lock through it. `POST /agents/query`
+(non-streaming) stays: it carries the integration coverage for the whole
+agent → memory → attribution path, and is the programmatic entry point that
+does not require SSE parsing.
+
+Docs corrected in the same pass: the README advertised LangGraph, LangChain,
+and LiteLLM (none are dependencies — LLM calls are raw `httpx`) and a "Quantum"
+backend module that does not exist.
+
+**Client persistence collapsed onto the API.** `lib/sessions.ts` kept an
+IndexedDB copy of every conversation, mirrored each mutation behind a
+`sessionsApiAvailable()` probe, and reconciled the two with a latest-wins
+merge plus orphan pruning — roughly 400 lines guarding endpoints that had
+shipped weeks earlier. Both probes still reported the API missing in their
+comments. Removed, along with `lib/idb.ts` and the `documentRegistry`
+localStorage shim that made a user's knowledge library look empty on any
+second device. The e2e mock now serves the sessions and documents endpoints
+instead of 404ing them to force the fallback path.
+
+**Groundedness moved into the answer.** `GroundedAnswer` renders each measured
+claim as its own span, banded by support: solid where the evidence is strong,
+amber where thin, red-dotted where nothing retrieved backs it. Hovering states
+the counterfactual in words — *"removing it would drop this sentence's support
+from 0.82 to 0.21"*. The toggle reports the unsupported count without being
+opened. All of this data already existed; it was one click away in a panel
+nobody opened. Rendered as plain text rather than markdown, because claim
+spans are character offsets into the raw answer and markdown rewrites them —
+a grounding view that highlights the wrong sentence is worse than none, so
+markdown stays the default and this is the toggle.
+
+**Evidence-gated refusal already shipped.** The audit listed it as new work.
+It is not: `build_grounded_prompt()` has refused document-scoped queries with
+no retrieved context since the Phase 4 follow-ups, with five tests pinning the
+exact wording. The audit item was written without reading it closely enough.
+What was genuinely missing was the *post-hoc* half — surfacing measured
+unsupported claims after the fact — which the grounding toggle now does.
+
+Verified: 232 backend tests, 16 e2e tests, `tsc --noEmit` clean, ruff and
+ESLint clean. mypy 60 errors — down from 64, none in changed files.
+
 ## Note on phase numbering
 
 Phase 6 was originally scoped as *Multi-Agent Collaboration*. What was actually
