@@ -103,6 +103,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
+    const { refreshToken } = get();
+    if (refreshToken) {
+      // Best-effort: revoke the refresh token server-side (using the
+      // still-valid access token, read from storage before it's cleared
+      // below) so it cannot be replayed after this point. Never awaited or
+      // allowed to throw — local logout happens unconditionally.
+      api
+        .post("/api/v1/auth/logout", { refresh_token: refreshToken })
+        .catch(() => {
+          /* revocation is best-effort; local logout already proceeds */
+        });
+    }
     clearTokens();
     set({ user: null, accessToken: null, refreshToken: null, error: null });
   },
