@@ -17,21 +17,27 @@ RUN apt-get update \
 WORKDIR /app
 
 # Install dependencies first for layer caching: this layer only rebuilds when
-# pyproject.toml changes, so source edits don't re-download every dependency.
-COPY apps/api/pyproject.toml apps/api/README.md ./
+# the lock file changes, so source edits don't re-download every dependency.
+# requirements.lock.txt pins exact versions (see the file for how to
+# regenerate it) so a rebuild months from now cannot silently pull a newer,
+# untested transitive dependency; pyproject.toml's `>=` bounds stay the
+# source of truth for anyone installing this package as a library.
+COPY apps/api/requirements.lock.txt apps/api/pyproject.toml apps/api/README.md ./
 RUN pip install --upgrade pip \
-    && python - <<'PY' > /tmp/requirements.txt
-import tomllib
-with open("pyproject.toml", "rb") as f:
-    print("\n".join(tomllib.load(f)["project"]["dependencies"]))
-PY
-RUN pip install -r /tmp/requirements.txt
+    && pip install -r requirements.lock.txt
 
 COPY apps/api/app ./app
 COPY apps/api/alembic ./alembic
 COPY apps/api/alembic.ini ./alembic.ini
 
 RUN pip install --no-deps .
+
+# Run as a non-root user. Nothing under /app needs write access at runtime —
+# Postgres is the only datastore — so a read-only ownership handoff is enough.
+RUN groupadd --system --gid 1001 appgroup \
+    && useradd --system --uid 1001 --gid appgroup --no-create-home appuser \
+    && chown -R appuser:appgroup /app
+USER appuser
 
 EXPOSE 8000
 
