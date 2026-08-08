@@ -131,6 +131,9 @@ export function useAgentStream() {
               case "source":
                 chat.addSource(event.source);
                 break;
+              case "moderation":
+                chat.setModeration(event);
+                break;
               case "error":
                 streamErrored = true;
                 errorText = event.message;
@@ -186,6 +189,11 @@ export function useAgentStream() {
         reasoning: finalState.thinkingText || undefined,
         // Only a completed turn has attribution measured against it.
         serverMessageId: streamErrored ? undefined : serverMessageId,
+        // A blocked response ends up here as `error` instead (the stream's
+        // `moderation` event is immediately followed by `error`), so this
+        // only ever describes the "allowed through with a caveat" case.
+        flagged: !streamErrored && finalState.flagged,
+        flaggedCategories: !streamErrored ? finalState.flaggedCategories : undefined,
         createdAt: Date.now(),
       };
 

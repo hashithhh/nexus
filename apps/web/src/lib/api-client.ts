@@ -222,6 +222,11 @@ export type AgentStreamEvent =
       duration_ms?: number;
     }
   | { type: "source"; source: SourceRef }
+  | {
+      type: "moderation";
+      action: "flagged" | "blocked";
+      categories: string[];
+    }
   | { type: "error"; message: string }
   | { type: "done"; usage?: TokenUsage };
 
@@ -304,6 +309,14 @@ function normalizeEvent(name: string, raw: RawEvent): AgentStreamEvent | null {
       const source = (raw.source ?? raw) as SourceRef;
       return { type: "source", source };
     }
+    case "moderation":
+      return {
+        type: "moderation",
+        action: raw.action === "blocked" ? "blocked" : "flagged",
+        categories: Array.isArray(raw.categories)
+          ? raw.categories.filter((c): c is string => typeof c === "string")
+          : [],
+      };
     case "error":
       return {
         type: "error",

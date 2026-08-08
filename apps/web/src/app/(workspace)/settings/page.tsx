@@ -23,8 +23,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { useMounted } from "@/hooks/use-mounted";
-import { api } from "@/lib/api-client";
-import type { MemoryListResponse } from "@/lib/api-types";
+import { api, ApiClientError } from "@/lib/api-client";
+import type {
+  AdminHardDeleteResult,
+  AdminUserExport,
+  MemoryListResponse,
+} from "@/lib/api-types";
 import { qk } from "@/lib/query-keys";
 import { useAuthStore } from "@/store/auth-store";
 import { useSettingsStore } from "@/store/settings-store";
@@ -35,6 +39,7 @@ const SECTIONS = [
   { id: "appearance", label: "Appearance" },
   { id: "models", label: "Models" },
   { id: "memory", label: "Memory" },
+  { id: "admin", label: "Admin" },
   { id: "about", label: "About" },
   { id: "danger", label: "Danger zone" },
 ] as const;
@@ -82,6 +87,15 @@ export default function SettingsPage() {
   const [forgetOpen, setForgetOpen] = useState(false);
   const [forgetText, setForgetText] = useState("");
 
+  const isAdmin = user?.role === "admin";
+  const visibleSections = isAdmin
+    ? SECTIONS
+    : SECTIONS.filter((section) => section.id !== "admin");
+
+  const [adminUserId, setAdminUserId] = useState("");
+  const [adminDeleteOpen, setAdminDeleteOpen] = useState(false);
+  const [adminDeleteText, setAdminDeleteText] = useState("");
+
   const healthCheck = useMutation({
     mutationFn: async () => {
       const start = performance.now();
@@ -120,6 +134,65 @@ export default function SettingsPage() {
     onError: () => toast.error("Couldn't clear memories. Try again."),
   });
 
+  // Admin-only (Phase 9): data export / hard delete for a target user,
+  // identified by id — this is a first cut with no user-search UI, so the
+  // operator pastes the id directly. Both call the audit-logged admin
+  // endpoints in app/api/routers/admin.py.
+  const exportUserData = useMutation({
+    mutationFn: async () => {
+      const id = adminUserId.trim();
+      if (!id) throw new Error("Enter a user id first");
+      return api.get<AdminUserExport>(`/api/v1/admin/users/${id}/export`);
+    },
+    onSuccess: (data) => {
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `nexus-export-${data.user.id}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      toast.success("Export downloaded", {
+        description: `${data.sessions.length} sessions · ${data.memories.length} memories · ${data.documents.length} documents`,
+      });
+    },
+    onError: (err) =>
+      toast.error("Export failed", {
+        description:
+          err instanceof ApiClientError
+            ? err.message
+            : "Check the user id and try again.",
+      }),
+  });
+
+  const hardDeleteUser = useMutation({
+    mutationFn: async () => {
+      const id = adminUserId.trim();
+      if (!id) throw new Error("Enter a user id first");
+      return api.delete<AdminHardDeleteResult>(`/api/v1/admin/users/${id}`);
+    },
+    onSuccess: (data) => {
+      setAdminDeleteOpen(false);
+      setAdminDeleteText("");
+      const counts = Object.entries(data.deleted)
+        .filter(([, count]) => count > 0)
+        .map(([key, count]) => `${count} ${key.replace(/_/g, " ")}`)
+        .join(", ");
+      toast.success("User permanently deleted", {
+        description: counts || undefined,
+      });
+    },
+    onError: (err) =>
+      toast.error("Delete failed", {
+        description:
+          err instanceof ApiClientError
+            ? err.message
+            : "Check the user id and try again.",
+      }),
+  });
+
   const initials = (user?.full_name ?? user?.email ?? "?")
     .split(/[\s@]+/)
     .slice(0, 2)
@@ -150,7 +223,7 @@ export default function SettingsPage() {
           className="sticky top-6 hidden h-fit w-40 shrink-0 md:block"
         >
           <ul className="space-y-0.5">
-            {SECTIONS.map((section) => (
+            {visibleSections.map((section) => (
               <li key={section.id}>
                 <a
                   href={`#${section.id}`}
@@ -301,6 +374,48 @@ export default function SettingsPage() {
             </div>
           </Section>
 
+          {isAdmin && (
+            <Section
+              id="admin"
+              title="Admin"
+              description="Data-subject export and hard-delete for any user (Phase 9 compliance layer). Audit-logged."
+            >
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="admin-user-id">Target user id</Label>
+                  <Input
+                    id="admin-user-id"
+                    value={adminUserId}
+                    onChange={(e) => setAdminUserId(e.target.value)}
+                    placeholder="e.g. 3fa85f64-5717-4562-b3fc-2c963f66afa6"
+                    className="font-mono text-xs"
+                  />
+                  <p className="text-[11px] text-subtle">
+                    No user search yet — paste the user&apos;s id directly.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!adminUserId.trim() || exportUserData.isPending}
+                    onClick={() => exportUserData.mutate()}
+                  >
+                    {exportUserData.isPending ? "Exporting…" : "Export data"}
+                  </Button>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    disabled={!adminUserId.trim()}
+                    onClick={() => setAdminDeleteOpen(true)}
+                  >
+                    Hard delete user
+                  </Button>
+                </div>
+              </div>
+            </Section>
+          )}
+
           <Section
             id="about"
             title="About"
@@ -396,6 +511,48 @@ export default function SettingsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {isAdmin && (
+        <Dialog open={adminDeleteOpen} onOpenChange={setAdminDeleteOpen}>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Hard-delete user</DialogTitle>
+              <DialogDescription>
+                Permanently deletes user{" "}
+                <span className="font-mono text-destructive">{adminUserId}</span>{" "}
+                and everything they own — chat history, memories, documents,
+                and workspace memberships. Cannot be undone. Type{" "}
+                <span className="font-mono text-destructive">DELETE</span> to
+                confirm.
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              value={adminDeleteText}
+              onChange={(e) => setAdminDeleteText(e.target.value)}
+              placeholder="DELETE"
+              aria-label="Type DELETE to confirm"
+              className="font-mono"
+            />
+            <DialogFooter>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAdminDeleteOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={adminDeleteText !== "DELETE" || hardDeleteUser.isPending}
+                onClick={() => hardDeleteUser.mutate()}
+              >
+                {hardDeleteUser.isPending ? "Deleting…" : "Hard delete user"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

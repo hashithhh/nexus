@@ -77,6 +77,9 @@ export interface AgentQueryResponse {
   agent_name: string;
   response: string;
   model_used: string;
+  /** Content-safety flag (Phase 9) — a blocked response never reaches here. */
+  flagged: boolean;
+  flagged_categories: string[];
 }
 
 /* ---------------------------- Memories (Phase 4) -------------------------- */
@@ -160,4 +163,66 @@ export interface DocumentSearchResult {
 export interface DocumentSearchResponse {
   query: string;
   results: DocumentSearchResult[];
+}
+
+/* -------------------------- Admin compliance (Phase 9) -------------------- */
+
+export interface AdminExportMessage {
+  id: string;
+  role: string;
+  content: string;
+  agent_name: string | null;
+  model_used: string | null;
+  created_at: string;
+}
+
+export interface AdminExportSession {
+  id: string;
+  title: string;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  messages: AdminExportMessage[];
+}
+
+export interface AdminExportMemory {
+  id: string;
+  memory_type: string;
+  content: string;
+  memory_metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AdminExportDocumentChunk {
+  index: number;
+  text: string;
+}
+
+export interface AdminExportDocument {
+  id: string;
+  filename: string;
+  content_type: string;
+  created_at: string;
+  chunks: AdminExportDocumentChunk[];
+}
+
+export interface AdminUserExport {
+  exported_at: string;
+  user: {
+    id: string;
+    email: string;
+    full_name: string | null;
+    role: UserRole;
+    is_active: boolean;
+    created_at: string;
+    last_login_at: string | null;
+  };
+  sessions: AdminExportSession[];
+  memories: AdminExportMemory[];
+  documents: AdminExportDocument[];
+}
+
+export interface AdminHardDeleteResult {
+  message: string;
+  deleted: Record<string, number>;
 }

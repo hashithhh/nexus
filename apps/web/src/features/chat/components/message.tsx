@@ -2,7 +2,7 @@
 
 import { memo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Copy, RefreshCw, ShieldCheck } from "lucide-react";
+import { Check, Copy, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 
 import { NexusMark } from "@/components/brand/nexus-logo";
 import { Badge } from "@/components/ui/badge";
@@ -83,7 +83,7 @@ function MessageImpl({
       <div className="flex gap-3">
         <NexusMark className="mt-1 h-6 w-6" gradientId="nx-msg" />
         <div className="min-w-0 flex-1">
-          {(message.agentName || message.modelUsed) && (
+          {(message.agentName || message.modelUsed || message.flagged) && (
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               {message.agentName && (
                 <Badge variant="primary">{message.agentName}</Badge>
@@ -94,6 +94,21 @@ function MessageImpl({
                 </span>
               )}
               {message.interrupted && <Badge variant="warning">Stopped</Badge>}
+              {message.flagged && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Badge variant="warning" className="gap-1">
+                      <ShieldAlert className="h-3 w-3" />
+                      Flagged
+                    </Badge>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    {message.flaggedCategories?.length
+                      ? `Content-safety flag: ${message.flaggedCategories.join(", ")}`
+                      : "Content-safety flag"}
+                  </TooltipContent>
+                </Tooltip>
+              )}
             </div>
           )}
 

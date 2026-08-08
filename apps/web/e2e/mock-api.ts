@@ -190,10 +190,14 @@ interface MockSession {
   messages: unknown[];
 }
 
-export async function mockApi(page: Page) {
+export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
   const state = createWorkspaceState();
   /** Server-side conversation store, per test run. */
   const sessions = new Map<string, MockSession>();
+  // Admin section (Phase 9) only renders for an admin role — most tests run
+  // as the default researcher and never see it.
+  const currentUser = opts.asAdmin ? { ...USER, role: "admin" } : USER;
+  const currentTokens = { ...TOKENS, user: currentUser };
 
   // Mock the collaboration WebSocket: on connect, deliver a presence_state
   // frame so the client shows "connected" without a real server.
@@ -340,11 +344,72 @@ export async function mockApi(page: Page) {
           error: { code: "invalid_credentials", message: "Invalid email or password" },
         });
       }
-      return json(200, TOKENS);
+      return json(200, currentTokens);
     }
-    if (path === "/auth/me") return json(200, USER);
-    if (path === "/auth/refresh") return json(200, TOKENS);
+    if (path === "/auth/me") return json(200, currentUser);
+    if (path === "/auth/refresh") return json(200, currentTokens);
     if (path === "/auth/logout") return json(200, { message: "ok" });
+
+    // ---- Admin compliance (Phase 9) ---------------------------------------
+    const adminExportMatch = path.match(/^\/admin\/users\/([^/]+)\/export$/);
+    if (adminExportMatch && method === "GET") {
+      const targetId = adminExportMatch[1];
+      return json(200, {
+        exported_at: now,
+        user: {
+          id: targetId,
+          email: "target.user@example.com",
+          full_name: "Target User",
+          role: "researcher",
+          is_active: true,
+          created_at: now,
+          last_login_at: null,
+        },
+        sessions: [
+          {
+            id: "s-export-1",
+            title: "Exported chat",
+            pinned: false,
+            created_at: now,
+            updated_at: now,
+            messages: [
+              {
+                id: "m-export-1",
+                role: "user",
+                content: "Hello",
+                agent_name: null,
+                model_used: null,
+                created_at: now,
+              },
+            ],
+          },
+        ],
+        memories: [
+          {
+            id: "mem-export-1",
+            memory_type: "fact",
+            content: "User prefers dark mode.",
+            memory_metadata: {},
+            created_at: now,
+          },
+        ],
+        documents: [],
+      });
+    }
+    const adminDeleteMatch = path.match(/^\/admin\/users\/([^/]+)$/);
+    if (adminDeleteMatch && method === "DELETE") {
+      return json(200, {
+        message: "User and associated data permanently deleted",
+        deleted: {
+          chat_messages: 3,
+          chat_sessions: 1,
+          memories: 2,
+          documents: 1,
+          document_chunks: 4,
+          workspace_memberships: 0,
+        },
+      });
+    }
 
     if (path === "/agents/query/stream") {
       return route.fulfill({

@@ -28,12 +28,16 @@ interface ChatStreamState {
   modelUsed?: string;
   toolCalls: ActiveToolCall[];
   sources: SourceRef[];
+  /** Content-safety flag (Phase 9) — set when a `moderation` event arrives. */
+  flagged: boolean;
+  flaggedCategories: string[];
 
   start: (sessionId: string) => void;
   setMeta: (meta: { agent_name: string; model_used?: string }) => void;
   setStatusMessage: (message?: string) => void;
   appendDelta: (text: string) => void;
   appendThinking: (text: string) => void;
+  setModeration: (moderation: { action: "flagged" | "blocked"; categories: string[] }) => void;
   startToolCall: (call: {
     id?: string;
     tool: string;
@@ -61,6 +65,8 @@ const initial = {
   modelUsed: undefined,
   toolCalls: [] as ActiveToolCall[],
   sources: [] as SourceRef[],
+  flagged: false,
+  flaggedCategories: [] as string[],
 };
 
 export const useChatStore = create<ChatStreamState>((set) => ({
@@ -78,6 +84,9 @@ export const useChatStore = create<ChatStreamState>((set) => ({
 
   appendThinking: (text) =>
     set((state) => ({ thinkingText: state.thinkingText + text })),
+
+  setModeration: (moderation) =>
+    set({ flagged: true, flaggedCategories: moderation.categories }),
 
   startToolCall: (call) =>
     set((state) => ({

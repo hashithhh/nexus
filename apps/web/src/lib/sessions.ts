@@ -41,6 +41,9 @@ export interface StoredMessage {
   toolCalls?: StoredToolCall[];
   /** Reasoning trace emitted via `thinking` events. */
   reasoning?: string;
+  /** Content-safety flag (Phase 9) — set when the response was flagged. */
+  flagged?: boolean;
+  flaggedCategories?: string[];
   /**
    * The server's id for this turn, taken from the SSE envelope. Distinct from
    * `id`, which is client-generated; only this one addresses the attribution
