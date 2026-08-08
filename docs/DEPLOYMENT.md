@@ -110,10 +110,17 @@ Next.js inlines every `NEXT_PUBLIC_*` value at build time, so this is compiled
 into the bundle and cannot be changed by restarting the container with a
 different environment. An image built against the `http://localhost:8000`
 default starts perfectly and fails every API call in the browser, so the web
-job refuses to publish without it rather than shipping that. Set it to the
-site's own origin — Caddy routes `/api/*` to the API on the same host, and the
-workspace WebSocket derives `wss://` from this value, which is why it must be
-absolute rather than a relative path.
+job never publishes without it. Set it to the site's own origin — Caddy routes
+`/api/*` to the API on the same host, and the workspace WebSocket derives
+`wss://` from this value, which is why it must be absolute rather than a
+relative path.
+
+How that is enforced depends on what you are doing. Tagging a `v*` release
+**fails** the build: you meant to ship, and an image nobody can reach is not
+shippable. Pushing to `main` without the variable only **skips** the push,
+with a notice — not yet having a domain is an ordinary pre-launch state, and
+the same one `deploy.yml` skips rather than failing. The image is built in
+both cases; only the publish is withheld.
 
 ### Deploying
 
