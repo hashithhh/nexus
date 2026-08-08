@@ -80,16 +80,98 @@ bindings) is the only container-facing service exposed to the internet.
 
 ## 3. CI/CD (GitHub Actions)
 
-Three workflows in [`.github/workflows/`](../.github/workflows):
+Four workflows in [`.github/workflows/`](../.github/workflows):
 
 | Workflow      | Trigger                  | What it does                                  |
 |---------------|--------------------------|-----------------------------------------------|
-| `backend.yml` | push/PR on `apps/api/**` | ruff + mypy + pytest with coverage            |
-| `frontend.yml`| push/PR on `apps/web/**` | eslint + tsc + `next build`                   |
-| `docker.yml`  | push to `main` / tags    | Builds `research-api` and `research-web` images with Buildx caching |
+| `backend.yml` | push/PR on `apps/api/**` | ruff lint + format, mypy against a pinned baseline, pytest with coverage, and a lockfile job that installs `requirements.lock.txt` alone and runs `pip check` |
+| `frontend.yml`| push/PR on `apps/web/**` | eslint + tsc + `next build`, plus the 16-test Playwright suite |
+| `docker.yml`  | push to `main` / `v*` tags | Builds both images and publishes them to GHCR (PRs build only) |
+| `deploy.yml`  | `v*` tags, or manual     | Pulls the published images onto the production host over SSH |
 
-To publish images, add registry credentials as repository secrets and switch the
-`docker.yml` `push: false` to `push: true` with your image tag.
+**mypy is gated, not clean.** `apps/api/scripts/mypy_gate.py` allows the
+existing 60-error baseline and fails on any increase. It also fails when the
+count *drops*, printing the new number to pin — so improvements get locked in
+instead of leaving headroom for the next regression. Lower `BASELINE` in that
+file when you fix errors; never raise it to turn a build green.
+
+### Publishing
+
+Images go to `ghcr.io/<owner>/nexus-api` and `ghcr.io/<owner>/nexus-web`,
+authenticated with the built-in `GITHUB_TOKEN` — no registry secret to set up.
+
+One repository **variable** is required before the web image can publish:
+
+```
+NEXT_PUBLIC_API_URL = https://your-domain.example
+```
+
+Next.js inlines every `NEXT_PUBLIC_*` value at build time, so this is compiled
+into the bundle and cannot be changed by restarting the container with a
+different environment. An image built against the `http://localhost:8000`
+default starts perfectly and fails every API call in the browser, so the web
+job refuses to publish without it rather than shipping that. Set it to the
+site's own origin — Caddy routes `/api/*` to the API on the same host, and the
+workspace WebSocket derives `wss://` from this value, which is why it must be
+absolute rather than a relative path.
+
+### Deploying
+
+`deploy.yml` runs on any `v*` tag, and on demand via **Actions → Deploy → Run
+workflow** with an image tag. Configure these on a `production` environment
+(add required reviewers there if you want deploys to need an approval):
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `DEPLOY_HOST` | secret | Hostname or IP of the target |
+| `DEPLOY_USER` | secret | SSH user, in the `docker` group |
+| `DEPLOY_SSH_KEY` | secret | Private half of a deploy-only keypair |
+| `DEPLOY_KNOWN_HOSTS` | secret | Output of `ssh-keyscan -H <host>`, generated from a trusted network |
+| `DEPLOY_PATH` | variable | Checkout path on the host (default `/opt/nexus`) |
+
+`DEPLOY_KNOWN_HOSTS` is required, not optional. Falling back to an
+`ssh-keyscan` at deploy time would trust whatever machine answers on that IP,
+which is the attack a known host key exists to prevent.
+
+With no `DEPLOY_HOST` set the job skips with a notice instead of failing, so
+tagging a release before you have a host does not paint the history red.
+
+**Preparing the host**, once:
+
+```bash
+git clone <this repo> /opt/nexus && cd /opt/nexus
+cp .env.example .env      # set JWT_SECRET (32+ chars), OPENAI_API_KEY, DOMAIN
+docker login ghcr.io      # only if the packages are private
+```
+
+Each deploy then checks out the same revision the images were built from,
+rewrites `API_IMAGE`/`WEB_IMAGE` in that `.env`, pulls, and restarts with
+`--no-build`. The revision pin keeps the compose files and the code inside the
+containers on one version; the `.env` rewrite means a later manual
+`docker compose up` on the host reproduces the same deployment rather than
+rebuilding from source.
+
+Schema migrations need no step of their own: the API image's `CMD` runs
+`alembic upgrade head` before `uvicorn`, so the container migrates itself on
+start. That holds for the single-instance topology described here — if you run
+several API replicas, move migrations into a one-shot step ahead of the
+restart rather than letting every replica race on them.
+
+The job fails if the API container never reaches `healthy`, then checks
+`https://<your-domain>/health` from outside. That second check is not
+redundant: the container-local one passes happily with DNS, TLS, or the
+reverse proxy broken.
+
+### Rolling back
+
+Re-run the deploy workflow with the previous tag. Images are immutable and
+every build is tagged with its version, its `major.minor`, and its full commit
+SHA, so a rollback is a redeploy rather than a rebuild.
+
+Note that this rolls back *code*, not the database. Migrations are applied on
+start and are not reversed by deploying an older image; if a release contains
+a destructive migration, restore from a backup rather than relying on a
+rollback.
 
 ---
 

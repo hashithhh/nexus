@@ -11,7 +11,7 @@
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
 | 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
 | — | Plugin Ecosystem | Plugin SDK, sandboxed execution, plugin registry, marketplace | Withdrawn (see below) |
-| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Not started |
+| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped except the compliance/safety layer (see below) |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
 
@@ -204,6 +204,71 @@ search, and a grounded agent answer with citation. `audit_log` rows
 confirmed written. Backend test count grew from 232 to 243; ruff and mypy
 clean on every touched file, `tsc`/ESLint/`next build` clean, 16/16 e2e
 tests pass.
+
+## Release engineering — 2026-08-08
+
+The hardening pass made the application deployable. This one made deploying
+it repeatable, and fixed the checks that were reporting success without
+checking anything.
+
+**Three CI steps gated nothing.** `mypy app || true` could not fail, under a
+comment that still read *"non-blocking during Phase 1; tighten in Phase 2"*
+with the repo at Phase 9. The 16 Playwright tests ran only on developer
+machines. And nothing compared `requirements.lock.txt` against
+`pyproject.toml`, even though the Docker image installs the first and CI
+installed the second — the same blind spot that let `apps/web/package-lock.json`
+drift until the first `npm ci` failed.
+
+All three now gate. mypy runs through `scripts/mypy_gate.py`, which permits
+the 60-error baseline and fails on any increase — and on a *decrease* too,
+printing the number to pin, so a cleanup can't quietly leave headroom for the
+next regression. The lockfile job installs from the lock alone and runs
+`pip check`.
+
+Backend CI was also red on arrival: the audit-logging commits landed
+unformatted and `ruff format --check` is a blocking step.
+
+**CD.** `docker.yml` built images and discarded them (`push: false`), with
+DEPLOYMENT.md telling readers to wire publishing up themselves — so "CI/CD"
+was an exit criterion nothing satisfied. Images now publish to GHCR, and
+`deploy.yml` pulls them onto the host over SSH: same revision as the images,
+`--no-build` so Compose can't decide to build Next.js on the production box,
+health-gated, with an external check afterwards because the container-local
+one passes with DNS, TLS, or the proxy broken.
+
+The web image refuses to publish unless `NEXT_PUBLIC_API_URL` is configured.
+Next.js inlines `NEXT_PUBLIC_*` at build time, so an image built against the
+localhost default starts perfectly and fails every API call in the browser.
+Better to fail the build.
+
+**Two latent bugs surfaced on the way.**
+
+`apps/api/.gitignore` contained a single `*`. Tracked files kept tracking, so
+nothing looked wrong, but every *new* backend file was silently dropped by
+`git add` — no warning, no `git status` entry. A `python -m venv apps/api`
+(instead of `apps/api/.venv`) had left it there, along with `Lib/`,
+`pyvenv.cfg`, and — Windows paths being case-insensitive — its `Scripts/`
+merged into the real `scripts/` source directory. Replaced with targeted
+rules and committed, so it cannot silently revert.
+
+Caddy never routed `/health`. The liveness probe is mounted on the app root
+rather than under `/api/v1`, so `handle /api/*` missed it and any external
+uptime check would have been answered by Next.js with a 404. `/ready` stays
+internal — it reports per-dependency reachability, which is not the
+internet's business.
+
+`scripts/verify.ps1` was also batch script under a PowerShell extension,
+referenced by nothing and describing itself as `bootstrap.bat` in its own
+header. Renamed to match.
+
+**Still open, deliberately.** The compliance/safety layer in Phase 9's row is
+not built — no content-safety filter, PII handling, or data
+retention/export policy. It is real work and none of it blocks a deployment,
+so it is named here rather than quietly folded into "shipped".
+
+Phase 6's benchmark table is still empty for the same honest reason as
+before: it needs live traffic and a promoted weight set. Deploying is what
+unblocks it.
 
 ## Note on phase numbering
 
