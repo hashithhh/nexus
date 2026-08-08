@@ -65,3 +65,11 @@ class AgentQueryResponse(BaseModel):
         ...,
         description="The exact model used to execute the query.",
     )
+    flagged: bool = Field(
+        False,
+        description="Whether the response tripped a content-safety flag (see app/agents/safety.py).",
+    )
+    flagged_categories: list[str] = Field(
+        default_factory=list,
+        description="Safety categories the response was flagged for, if any.",
+    )

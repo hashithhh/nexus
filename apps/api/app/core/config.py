@@ -185,6 +185,15 @@ class Settings(BaseSettings):
     # Credential endpoints are limited to blunt online guessing, not for load.
     rate_limit_auth_per_minute: int = 10
 
+    # --- Compliance / safety (Phase 9) ---
+    # Rule-based check on every generated answer before it is returned or
+    # stored to memory — see app/agents/safety.py. Off only for tests that
+    # need to exercise pre-safety-layer behaviour verbatim.
+    content_safety_enabled: bool = True
+    # Shared by document ingestion (app/rag/ingestion) and memory storage
+    # (app/memory/persistent.py) — see app/core/pii.py.
+    pii_redaction_enabled: bool = True
+
     # --- Observability ---
     otel_exporter_otlp_endpoint: str | None = None
     otel_service_name: str = "research-api"

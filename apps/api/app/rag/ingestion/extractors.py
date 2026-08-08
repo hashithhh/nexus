@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar
 
+from app.core.config import get_settings
 from app.core.exceptions import ValidationError
+from app.core.pii import redact_pii
 
 
 @dataclass(frozen=True)
@@ -18,6 +20,16 @@ class ExtractedDocument:
 
 class DocumentTextExtractor:
     supported_extensions: ClassVar[set[str]] = {".pdf", ".txt", ".md", ".markdown"}
+
+    def __init__(self, *, redact_pii: bool | None = None) -> None:
+        # Phase 9: redact structured PII (emails, phone numbers, SSNs, card
+        # numbers) out of extracted text before it is chunked and embedded —
+        # once a chunk is embedded, the PII is baked into the vector too.
+        # `redact_pii=` lets callers (tests, a future opt-out endpoint)
+        # override the settings default explicitly.
+        self._redact_pii = (
+            get_settings().pii_redaction_enabled if redact_pii is None else redact_pii
+        )
 
     def extract(
         self, filename: str, content: bytes, content_type: str | None = None
@@ -30,15 +42,21 @@ class DocumentTextExtractor:
         else:
             text = content.decode("utf-8", errors="replace")
             metadata = {"page_count": None}
-        return ExtractedDocument(
-            text=self.clean_text(text),
-            metadata={
-                **metadata,
-                "filename": filename,
-                "content_type": content_type or "application/octet-stream",
-                "extension": suffix,
-            },
-        )
+        cleaned = self.clean_text(text)
+        combined_metadata = {
+            **metadata,
+            "filename": filename,
+            "content_type": content_type or "application/octet-stream",
+            "extension": suffix,
+        }
+        if self._redact_pii:
+            redaction = redact_pii(cleaned)
+            if redaction.count:
+                cleaned = redaction.text
+                combined_metadata["pii_redacted"] = True
+                combined_metadata["pii_categories"] = redaction.categories
+                combined_metadata["pii_redaction_count"] = redaction.count
+        return ExtractedDocument(text=cleaned, metadata=combined_metadata)
 
     def _extract_pdf(self, content: bytes) -> tuple[str, dict]:
         try:

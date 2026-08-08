@@ -13,6 +13,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routers import (
+    admin,
     agents,
     attribution,
     auth,
@@ -121,6 +122,7 @@ def create_app() -> FastAPI:
     api_router.include_router(workspaces.router)
     api_router.include_router(collab.router)
     api_router.include_router(attribution.router)
+    api_router.include_router(admin.router)
     app.include_router(health.router)
     app.include_router(api_router)
 

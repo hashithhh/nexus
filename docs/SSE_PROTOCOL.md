@@ -49,6 +49,7 @@ Emitted in chronological order for a full run:
 | `context_update` | Memories recalled | `{ message }` |
 | `source` | A recalled memory | `{ source: { kind: "memory", text, score } }` |
 | `telemetry` | LLM completion done | `{ agent_name, duration_ms, token_count }` |
+| `moderation` | Content-safety check ran (Phase 9) | `{ action: "flagged"\|"blocked", categories }` — `blocked` is followed by `error` instead of `delta`/`done` |
 | `agent_finish` | Agent run complete | `{ agent_name, duration_ms, token_count }` |
 | `delta` | Response text chunk | `{ text }` (many, in order) |
 | `error` | Mid-stream failure | `{ message }` (HTTP is already 200) |
