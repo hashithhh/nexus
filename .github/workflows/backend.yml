@@ -40,14 +40,20 @@ jobs:
       - name: Format check (ruff)
         run: ruff format --check app tests
 
-      - name: Type check (mypy)
-        run: mypy app || true   # non-blocking during Phase 1; tighten in Phase 2
+      # `mypy app` is not clean and clearing it is not a release blocker, so
+      # this gate allows the existing baseline and fails only on regression.
+      # It replaces a `mypy app || true` step that gated nothing.
+      - name: Type check (mypy, pinned baseline)
+        run: python scripts/mypy_gate.py
 
+      # No REDIS_URL: the suite is offline by design (tests/conftest.py forces
+      # SQLite, CACHE_ENABLED=false, RATE_LIMIT_ENABLED=false, and injects a
+      # fake Redis client where one is needed). Naming a Redis that no service
+      # container provides only implied a dependency that does not exist.
       - name: Run tests
         env:
           ENV: test
           JWT_SECRET: ci-secret-not-for-production-use-32chars
-          REDIS_URL: redis://localhost:6379/0
         run: pytest --cov=app --cov-report=xml -q
 
       - name: Upload coverage
@@ -56,3 +62,31 @@ jobs:
         with:
           name: backend-coverage
           path: apps/api/coverage.xml
+
+  # The Docker image installs requirements.lock.txt, but the job above
+  # installs from pyproject.toml — so nothing checked that the two still
+  # agree. That is the gap that let apps/web/package-lock.json drift out of
+  # sync with its package.json until the first `npm ci` failed. `pip check`
+  # closes it: it reports any dependency this package declares that the
+  # lockfile does not install, plus any version conflict between pins.
+  lockfile:
+    name: Lockfile satisfies pyproject
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.lock.txt
+
+      - name: Install from the lockfile only
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock.txt
+          pip install -e . --no-deps
+
+      - name: Check for drift
+        run: pip check
