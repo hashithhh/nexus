@@ -53,8 +53,11 @@ class AuthService:
         await self.db.flush()
         await self.db.refresh(user)
         await audit_record(
-            self.db, action="auth.user.registered", resource_type="user",
-            actor=user, resource_id=user.id,
+            self.db,
+            action="auth.user.registered",
+            resource_type="user",
+            actor=user,
+            resource_id=user.id,
         )
         return user
 
@@ -68,8 +71,11 @@ class AuthService:
         user.last_login_at = datetime.now(UTC)
         await self.db.flush()
         await audit_record(
-            self.db, action="auth.user.login_succeeded", resource_type="user",
-            actor=user, resource_id=user.id,
+            self.db,
+            action="auth.user.login_succeeded",
+            resource_type="user",
+            actor=user,
+            resource_id=user.id,
         )
         return user
 
@@ -116,8 +122,11 @@ class AuthService:
         if user is None or not user.is_active:
             raise AuthenticationError("User not found or inactive")
         await audit_record(
-            self.db, action="auth.token.refreshed", resource_type="user",
-            actor=user, resource_id=user.id,
+            self.db,
+            action="auth.token.refreshed",
+            resource_type="user",
+            actor=user,
+            resource_id=user.id,
         )
         return await self.issue_tokens(user)
 
@@ -142,6 +151,9 @@ class AuthService:
                     ttl = int(exp - datetime.now(UTC).timestamp())
                     await revoke_refresh_token(str(jti), ttl)
         await audit_record(
-            self.db, action="auth.user.logout", resource_type="user",
-            actor=actor, resource_id=actor.id,
+            self.db,
+            action="auth.user.logout",
+            resource_type="user",
+            actor=actor,
+            resource_id=actor.id,
         )

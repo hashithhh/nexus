@@ -72,8 +72,12 @@ async def create_workspace(
     await db.flush()
     db.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER))
     await audit_record(
-        db, action="workspace.created", resource_type="workspace",
-        actor=user, resource_id=workspace.id, workspace_id=workspace.id,
+        db,
+        action="workspace.created",
+        resource_type="workspace",
+        actor=user,
+        resource_id=workspace.id,
+        workspace_id=workspace.id,
     )
     await db.commit()
     await db.refresh(workspace)
@@ -127,8 +131,12 @@ async def update_workspace(
     if payload.description is not None:
         workspace.description = payload.description
     await audit_record(
-        db, action="workspace.updated", resource_type="workspace",
-        actor=user, resource_id=workspace.id, workspace_id=workspace.id,
+        db,
+        action="workspace.updated",
+        resource_type="workspace",
+        actor=user,
+        resource_id=workspace.id,
+        workspace_id=workspace.id,
     )
     await db.commit()
     await db.refresh(workspace)
@@ -147,8 +155,12 @@ async def delete_workspace(
         raise NotFoundError("Workspace not found")
     workspace.deleted_at = func.now()
     await audit_record(
-        db, action="workspace.deleted", resource_type="workspace",
-        actor=user, resource_id=workspace.id, workspace_id=workspace.id,
+        db,
+        action="workspace.deleted",
+        resource_type="workspace",
+        actor=user,
+        resource_id=workspace.id,
+        workspace_id=workspace.id,
     )
     await db.commit()
     return Message(message="Workspace deleted")
@@ -265,8 +277,12 @@ async def invite_member(
     )
     db.add(membership)
     await audit_record(
-        db, action="workspace.member.invited", resource_type="workspace_member",
-        actor=actor, resource_id=invitee.id, workspace_id=workspace_id,
+        db,
+        action="workspace.member.invited",
+        resource_type="workspace_member",
+        actor=actor,
+        resource_id=invitee.id,
+        workspace_id=workspace_id,
         detail={"invited_email": invitee.email, "role": membership.role.value},
     )
     await db.commit()
@@ -312,8 +328,12 @@ async def update_member_role(
         raise ValidationError("The owner's role cannot be changed")
     membership.role = payload.role
     await audit_record(
-        db, action="workspace.member.role_changed", resource_type="workspace_member",
-        actor=actor, resource_id=target_user.id, workspace_id=workspace_id,
+        db,
+        action="workspace.member.role_changed",
+        resource_type="workspace_member",
+        actor=actor,
+        resource_id=target_user.id,
+        workspace_id=workspace_id,
         detail={"new_role": membership.role.value},
     )
     await db.commit()
@@ -359,8 +379,12 @@ async def remove_member(
         raise ValidationError("The owner cannot be removed; delete the workspace instead")
     await db.delete(membership)
     await audit_record(
-        db, action="workspace.member.removed", resource_type="workspace_member",
-        actor=actor, resource_id=user_id, workspace_id=workspace_id,
+        db,
+        action="workspace.member.removed",
+        resource_type="workspace_member",
+        actor=actor,
+        resource_id=user_id,
+        workspace_id=workspace_id,
         detail={"self_removal": user_id == actor.id},
     )
     await db.commit()
