@@ -1,0 +1,158 @@
+name: Deploy
+
+# Ships the images published by docker.yml to the production host over SSH.
+#
+# The host holds two things this repo cannot: the real .env (secrets, DOMAIN)
+# and the Postgres volume. It also holds a git checkout, which is what keeps
+# this job small — the compose files are versioned alongside the images, so
+# deploying is "check out the same ref, pull the images it names, restart".
+#
+# Migrations are not run here. apps/api/Dockerfile's CMD is
+# `alembic upgrade head && uvicorn ...`, so the API container migrates itself
+# on start. That is safe for the single-instance topology this repo documents;
+# if you ever run several API replicas, move migrations to a one-shot step
+# before this restart rather than letting every replica race on them.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag to deploy (e.g. v1.0.0, latest, or a full SHA)"
+        required: true
+        default: latest
+
+# One deploy at a time, and never cancel one midway: a half-applied restart
+# is worse than a queued one.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Production
+    runs-on: ubuntu-latest
+    # Configure this environment with required reviewers to gate deploys on a
+    # human approval. It is also where the secrets below should live.
+    environment: production
+    steps:
+      # Before a host is provisioned this workflow would fail on every tag,
+      # training everyone to ignore a red X. Skip cleanly instead, and say
+      # exactly what is missing.
+      - name: Check the host is configured
+        id: configured
+        run: |
+          if [ -z "${{ secrets.DEPLOY_HOST }}" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No DEPLOY_HOST secret — skipping. Set DEPLOY_HOST,"
+            echo "::notice::DEPLOY_USER, DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS on the"
+            echo "::notice::'production' environment to enable deploys."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resolve image tag
+        if: steps.configured.outputs.ready == 'true'
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            echo "value=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      # DEPLOY_KNOWN_HOSTS is required rather than falling back to
+      # `ssh-keyscan`. Scanning the host at deploy time trusts whatever
+      # answers on that IP, which is the attack this key exists to prevent.
+      # Generate it once from a trusted network:
+      #   ssh-keyscan -H your.host.example
+      - name: Configure SSH
+        if: steps.configured.outputs.ready == 'true'
+        run: |
+          if [ -z "${{ secrets.DEPLOY_KNOWN_HOSTS }}" ]; then
+            echo "::error::DEPLOY_KNOWN_HOSTS is not set. Run 'ssh-keyscan -H <host>'"
+            echo "::error::from a trusted network and store the output as that secret."
+            exit 1
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy
+        if: steps.configured.outputs.ready == 'true'
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/nexus' }}
+          IMAGE_TAG: ${{ steps.tag.outputs.value }}
+          OWNER: ${{ github.repository_owner }}
+          REVISION: ${{ github.sha }}
+        run: |
+          ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes "$DEPLOY_USER@$DEPLOY_HOST" \
+            "DEPLOY_PATH='$DEPLOY_PATH' IMAGE_TAG='$IMAGE_TAG' OWNER='$OWNER' REVISION='$REVISION' bash -euo pipefail -s" <<'REMOTE'
+          owner_lc=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
+          cd "$DEPLOY_PATH"
+
+          # Match the checkout to the images being deployed, so the compose
+          # files and the code inside the containers are one revision.
+          git fetch --tags --prune origin
+          git checkout --detach "$REVISION"
+
+          # API_IMAGE/WEB_IMAGE are read by docker-compose.yml. Rewriting them
+          # in .env rather than exporting keeps that file the single source of
+          # truth, so a later manual `docker compose up` on the host brings up
+          # the same images this job deployed.
+          touch .env
+          sed -i '/^API_IMAGE=/d;/^WEB_IMAGE=/d' .env
+          printf 'API_IMAGE=ghcr.io/%s/nexus-api:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
+          printf 'WEB_IMAGE=ghcr.io/%s/nexus-web:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
+
+          compose="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+
+          # --no-build is what makes this a deploy rather than a rebuild: both
+          # services declare a build context, and without it Compose would
+          # happily compile Next.js on the production box.
+          $compose pull
+          $compose up -d --no-build --remove-orphans
+
+          # Fail the deploy if the API never becomes healthy, rather than
+          # reporting success over a crash-looping container.
+          for attempt in $(seq 1 30); do
+            state=$($compose ps --format json api | head -1 | grep -o '"Health":"[a-z]*"' | cut -d'"' -f4 || true)
+            if [ "$state" = "healthy" ]; then
+              break
+            fi
+            if [ "$attempt" = "30" ]; then
+              echo "API did not become healthy within 5 minutes; recent logs:"
+              $compose logs --tail 60 api
+              exit 1
+            fi
+            sleep 10
+          done
+
+          docker image prune -f
+          echo "Deployed $REVISION as $IMAGE_TAG."
+          REMOTE
+
+      # Proves the deployment is reachable from outside, which the host-local
+      # health check cannot tell you — that one passes with TLS, DNS, or the
+      # reverse proxy broken.
+      - name: Verify the public endpoint
+        if: steps.configured.outputs.ready == 'true' && vars.NEXT_PUBLIC_API_URL != ''
+        run: |
+          for _ in $(seq 1 10); do
+            if curl -fsS --max-time 10 "${{ vars.NEXT_PUBLIC_API_URL }}/health" > /dev/null; then
+              echo "Public health check passed."
+              exit 0
+            fi
+            sleep 6
+          done
+          echo "::error::${{ vars.NEXT_PUBLIC_API_URL }}/health did not respond."
+          exit 1

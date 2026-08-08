@@ -22,6 +22,21 @@
 		reverse_proxy api:8000
 	}
 
+	# The liveness probe is mounted at the application root, not under
+	# /api/v1 (see app/main.py — health.router is included on `app` while
+	# everything else goes through the prefixed api_router), so the rule
+	# above does not cover it, and an unrouted /health would be served by
+	# Next.js as a 404. Uptime monitors and the deploy workflow's public
+	# check both need it reachable.
+	#
+	# Only /health is exposed. /ready deliberately is not: it reports
+	# whether Postgres and Redis are each reachable, which is useful to a
+	# load balancer inside the network and needless detail to hand the
+	# internet.
+	handle /health {
+		reverse_proxy api:8000
+	}
+
 	handle {
 		reverse_proxy web:3000
 	}

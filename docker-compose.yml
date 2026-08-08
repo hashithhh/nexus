@@ -44,6 +44,11 @@ services:
 
   # ----- Application services ------------------------------------------------
   api:
+    # Naming the image lets a deploy pull a CI-built one instead of compiling
+    # on the host: set API_IMAGE to a registry reference and bring the stack
+    # up with `--no-build --pull always` (see docs/DEPLOYMENT.md). Left unset,
+    # this is just the local build tag and nothing changes.
+    image: ${API_IMAGE:-research-api:local}
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -70,6 +75,12 @@ services:
     networks: [research-net]
 
   web:
+    # See API_IMAGE above. Note the asymmetry: this image is environment-
+    # specific in a way the API image is not. Next.js inlines every
+    # NEXT_PUBLIC_* value at build time, so NEXT_PUBLIC_API_URL is baked in
+    # and an image built for one domain cannot serve another. CI therefore
+    # builds it against the deployment's own URL.
+    image: ${WEB_IMAGE:-research-web:local}
     build:
       context: .
       dockerfile: apps/web/Dockerfile
