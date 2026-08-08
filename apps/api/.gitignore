@@ -1,0 +1,30 @@
+# This file used to contain a single `*`, which ignored the entire backend.
+# Files already in the index kept tracking normally, so nothing looked wrong —
+# but every *new* backend file was silently dropped by `git add`, with no
+# warning and no entry in `git status`.
+#
+# It got here by accident: someone ran `python -m venv apps/api` instead of
+# `python -m venv apps/api/.venv`, and venv writes a `.gitignore` containing
+# `*` into whatever directory it targets. The same mistake left `Lib/` and
+# `pyvenv.cfg` in the package root, and — because Windows paths are
+# case-insensitive — merged the venv's `Scripts/` into this package's real
+# `scripts/` source directory.
+#
+# So the entries below are deliberately specific rather than a blanket rule:
+# `scripts/` holds tracked source (reindex_embeddings.py, mypy_gate.py) that
+# has to stay visible to git. The supported venv location is `apps/api/.venv`,
+# already ignored by the root .gitignore.
+#
+# This file is committed so it cannot silently revert to `*` again.
+
+# Stray venv artifacts in the package root
+Lib/
+pyvenv.cfg
+
+# Stray venv artifacts merged into scripts/ — not the source files beside them
+scripts/Activate.ps1
+scripts/activate
+scripts/activate.bat
+scripts/activate.fish
+scripts/deactivate.bat
+scripts/*.exe
