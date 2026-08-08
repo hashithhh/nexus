@@ -35,13 +35,19 @@ def upgrade() -> None:
         sa.Column("checksum", sa.String(64), nullable=False),
         sa.Column("doc_metadata", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("text_preview", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.ForeignKeyConstraint(["owner_id"], ["users.id"], ondelete="SET NULL"),
     )
     op.create_index("ix_documents_owner_id", "documents", ["owner_id"])
     op.create_index("ix_documents_checksum", "documents", ["checksum"])
-    op.create_index("ix_documents_metadata_gin", "documents", ["doc_metadata"], postgresql_using="gin")
+    op.create_index(
+        "ix_documents_metadata_gin", "documents", ["doc_metadata"], postgresql_using="gin"
+    )
 
     op.create_table(
         "chunks",
@@ -53,8 +59,12 @@ def upgrade() -> None:
         sa.Column("start_char", sa.Integer(), nullable=False),
         sa.Column("end_char", sa.Integer(), nullable=False),
         sa.Column("chunk_metadata", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.ForeignKeyConstraint(["document_id"], ["documents.id"], ondelete="CASCADE"),
         sa.UniqueConstraint("document_id", "chunk_index", name="uq_chunks_document_index"),
     )
@@ -68,12 +78,18 @@ def upgrade() -> None:
         sa.Column("model", sa.String(255), nullable=False),
         sa.Column("dimension", sa.Integer(), nullable=False),
         sa.Column("embedding", sa.Text(), nullable=False),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.ForeignKeyConstraint(["chunk_id"], ["chunks.id"], ondelete="CASCADE"),
         sa.UniqueConstraint("chunk_id", name="uq_embeddings_chunk_id"),
     )
-    op.execute(f"ALTER TABLE embeddings ALTER COLUMN embedding TYPE vector({VECTOR_DIMENSION}) USING embedding::vector")
+    op.execute(
+        f"ALTER TABLE embeddings ALTER COLUMN embedding TYPE vector({VECTOR_DIMENSION}) USING embedding::vector"
+    )
     op.create_index("ix_embeddings_chunk_id", "embeddings", ["chunk_id"])
     op.create_index(
         "ix_embeddings_vector_hnsw",
@@ -95,13 +111,21 @@ def upgrade() -> None:
         sa.Column("embedding_model", sa.String(255), nullable=True),
         sa.Column("embedding_dimension", sa.Integer(), nullable=True),
         sa.Column("last_accessed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False
+        ),
         sa.ForeignKeyConstraint(["owner_id"], ["users.id"], ondelete="SET NULL"),
     )
-    op.execute(f"ALTER TABLE memories ALTER COLUMN embedding TYPE vector({VECTOR_DIMENSION}) USING embedding::vector")
+    op.execute(
+        f"ALTER TABLE memories ALTER COLUMN embedding TYPE vector({VECTOR_DIMENSION}) USING embedding::vector"
+    )
     op.create_index("ix_memories_owner_id", "memories", ["owner_id"])
-    op.create_index("ix_memories_metadata_gin", "memories", ["memory_metadata"], postgresql_using="gin")
+    op.create_index(
+        "ix_memories_metadata_gin", "memories", ["memory_metadata"], postgresql_using="gin"
+    )
     op.create_index(
         "ix_memories_vector_hnsw",
         "memories",

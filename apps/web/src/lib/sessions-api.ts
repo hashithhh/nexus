@@ -1,6 +1,5 @@
 /**
- * Backend sessions API client — the forward contract for server-side
- * conversation persistence:
+ * Backend sessions API client — server-side conversation persistence:
  *
  *   GET    /api/v1/sessions                 → { items: RemoteSession[] } | RemoteSession[]
  *   POST   /api/v1/sessions                 → RemoteSession        (accepts client id)
@@ -9,10 +8,9 @@
  *   DELETE /api/v1/sessions/:id             → 200/204
  *   POST   /api/v1/sessions/:id/messages    → 200/201              ({ messages } bulk replace)
  *
- * The backend does not implement these yet. `sessionsApiAvailable()`
- * probes once per app lifetime (re-probed when the browser comes back
- * online); every helper is a fast no-op while unavailable, so IndexedDB
- * remains the source of truth until the API ships.
+ * A `sessionsApiAvailable()` probe guarded every one of these until
+ * 2026-08-06, left over from when the endpoints were still being written.
+ * They all ship, so the probe only added a request and a failure mode.
  */
 import { api, ApiClientError } from "@/lib/api-client";
 import type { ChatSession, StoredMessage } from "@/lib/sessions";
@@ -39,37 +37,6 @@ export function remoteToLocal(remote: RemoteSession): ChatSession {
     updatedAt: toMillis(remote.updated_at),
     messages: remote.messages ?? [],
   };
-}
-
-let probe: Promise<boolean> | null = null;
-
-/** True when the endpoint exists (anything but 404/405/501/network fail). */
-export function sessionsApiAvailable(): Promise<boolean> {
-  if (typeof window === "undefined") return Promise.resolve(false);
-  if (!probe) {
-    probe = api
-      .get<unknown>("/api/v1/sessions")
-      .then(() => true)
-      .catch((err) => {
-        if (
-          err instanceof ApiClientError &&
-          ![404, 405, 501].includes(err.status)
-        ) {
-          // Endpoint exists but errored (e.g. 401 mid-refresh) — keep
-          // probing on next call rather than caching a false negative.
-          probe = null;
-        }
-        return false;
-      });
-  }
-  return probe;
-}
-
-if (typeof window !== "undefined") {
-  // Re-probe after connectivity returns so the backend can take over.
-  window.addEventListener("online", () => {
-    probe = null;
-  });
 }
 
 function unwrapList(data: unknown): RemoteSession[] {

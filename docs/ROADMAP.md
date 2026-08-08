@@ -10,8 +10,8 @@
 | 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Code shipped (4/4); benchmark unrun |
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
 | 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
-| 8 | Plugin Ecosystem | Plugin SDK, sandboxed execution, secure API layer, plugin registry, developer onboarding, example plugins | Not started |
-| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Not started |
+| — | Plugin Ecosystem | Plugin SDK, sandboxed execution, plugin registry, marketplace | Withdrawn (see below) |
+| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped except the compliance/safety layer (see below) |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
 
@@ -40,18 +40,235 @@ tests, not on production evidence.
 | Caching | `app/core/cache.py` — shared Redis tier behind the in-process embedding LRU |
 | API integrations layer | `app/integrations/connector.py` — timeouts, method-aware retries, per-provider breaker |
 | Load balancing | `app/core/leader.py` — cluster leader lock; removes the Phase 6 "one worker only" runbook step |
-| Plugin/tool-runtime decision | [ADR-0005](adr/0005-plugin-tool-runtime.md) — WASM default, remote HTTP second, in-process first-party only |
-| Tool marketplace design | [ADR-0006](adr/0006-tool-marketplace.md) — curated registry, pinned versions, per-host capabilities |
 
-Carry forward into Phase 8:
+Carry forward:
 
-- **ADR-0006's decisions were chosen to be reversible**, not to be permanently
-  right — curated can open up later, an open registry cannot be closed. Two
-  points remain genuinely unknown (review throughput, and whether read/write is
-  the right capability axis); both need real submissions to settle.
 - **Load balancing is application-level only.** The app is now safe to run as
   multiple replicas; no LB, ingress, or autoscaling configuration ships with
   it, and `DEPLOYMENT.md` describes a single-instance topology.
+
+## Plugin ecosystem — withdrawn
+
+The registry was built (models, migration, capability manifests, runtime
+dispatch, registry API, 72 tests) and then removed on 2026-08-04, before it
+ever reached `main`.
+
+The reason is that its central premise never landed. ADR-0005 chose WASM as
+the runtime for untrusted plugin code, because in-process Python hands third
+parties the database session and every API key in the process, and there is no
+supported way to sandbox it. That WASM host was never built — it needs a
+dependency not in this tree and artifact storage that does not exist. What
+shipped was therefore a registry for plugins that could not run: only `remote`
+plugins executed, isolated by the network rather than by any sandbox.
+
+Carrying a well-tested subsystem whose purpose is unreachable is worse than
+not having it. It has to be maintained, it appears in the API surface, and it
+implies a capability the product does not have.
+
+The decision records are kept as [ADR-0005](adr/0005-plugin-tool-runtime.md)
+and [ADR-0006](adr/0006-tool-marketplace.md), both marked Withdrawn. ADRs are
+a historical log — the reasoning about sandbox choice and capability
+granularity stays valid, and deleting it would only mean rediscovering it if
+plugins are ever revisited. The implementation is recoverable from git history
+at `da5c331`.
+
+## MVP scope reduction — 2026-08-06
+
+A pre-launch audit cut the product to what the core story actually needs:
+*fast, trustworthy, evidence-backed research with persistent knowledge.*
+
+**The headline fix.** `LocalHashEmbeddingProvider` was the only embedding
+implementation in the tree, and `settings.embedding_provider` was read by zero
+lines of code. Every "semantic" search was signed bag-of-words hashing — "car"
+and "automobile" scored zero similarity. This sat under document RAG, memory
+ranking (`memory_ranking_similarity_weight: 0.55`), and 30% of attribution's
+`support()` blend. Fixed by adding `OpenAIEmbeddingProvider` and a real
+`build_embedding_provider()` factory, defaulting to `auto` (OpenAI when a key
+is present, hash with a loud warning otherwise).
+
+`text-embedding-3-small` is requested at 384 dimensions via the `dimensions`
+parameter rather than truncated locally — the `vector(384)` column and its HNSW
+index are unchanged, so adopting real embeddings needs **no schema migration**.
+Existing rows are dimensionally valid but semantically stale; re-embed them
+with `python scripts/reindex_embeddings.py`.
+
+**Removed.** Each of these was verified unreferenced before deletion:
+
+| Removed | Why |
+|---|---|
+| Typed-memory taxonomy (`base`/`episodic`/`semantic`/`procedural`/`store`/`service`/`types`) | ~620 LOC, a second memory system nothing outside the package imported |
+| `routers/memory_pipeline.py` + its 9 schemas | 4 endpoints, zero frontend callers; the pipeline is already invoked internally by `base_agent` |
+| `app/integrations/` | 199 LOC connector layer with no integrations built on it |
+| Neo4j + Weaviate (compose, config, docs) | Ran as containers with volumes and appeared in the architecture diagram; **no driver was ever declared and no code connected to them** |
+| Prometheus + Grafana containers | `/metrics` still ships — the scraper and dashboard did not earn two containers pre-launch |
+| `infra/k8s/` (9 manifests) | Described the single-instance topology compose already provides |
+
+**Kept, against the audit's initial call.** `core/leader.py` is load-bearing —
+`attribution/trainer.py` holds the cluster lock through it. `POST /agents/query`
+(non-streaming) stays: it carries the integration coverage for the whole
+agent → memory → attribution path, and is the programmatic entry point that
+does not require SSE parsing.
+
+Docs corrected in the same pass: the README advertised LangGraph, LangChain,
+and LiteLLM (none are dependencies — LLM calls are raw `httpx`) and a "Quantum"
+backend module that does not exist.
+
+**Client persistence collapsed onto the API.** `lib/sessions.ts` kept an
+IndexedDB copy of every conversation, mirrored each mutation behind a
+`sessionsApiAvailable()` probe, and reconciled the two with a latest-wins
+merge plus orphan pruning — roughly 400 lines guarding endpoints that had
+shipped weeks earlier. Both probes still reported the API missing in their
+comments. Removed, along with `lib/idb.ts` and the `documentRegistry`
+localStorage shim that made a user's knowledge library look empty on any
+second device. The e2e mock now serves the sessions and documents endpoints
+instead of 404ing them to force the fallback path.
+
+**Groundedness moved into the answer.** `GroundedAnswer` renders each measured
+claim as its own span, banded by support: solid where the evidence is strong,
+amber where thin, red-dotted where nothing retrieved backs it. Hovering states
+the counterfactual in words — *"removing it would drop this sentence's support
+from 0.82 to 0.21"*. The toggle reports the unsupported count without being
+opened. All of this data already existed; it was one click away in a panel
+nobody opened. Rendered as plain text rather than markdown, because claim
+spans are character offsets into the raw answer and markdown rewrites them —
+a grounding view that highlights the wrong sentence is worse than none, so
+markdown stays the default and this is the toggle.
+
+**Evidence-gated refusal already shipped.** The audit listed it as new work.
+It is not: `build_grounded_prompt()` has refused document-scoped queries with
+no retrieved context since the Phase 4 follow-ups, with five tests pinning the
+exact wording. The audit item was written without reading it closely enough.
+What was genuinely missing was the *post-hoc* half — surfacing measured
+unsupported claims after the fact — which the grounding toggle now does.
+
+Verified: 232 backend tests, 16 e2e tests, `tsc --noEmit` clean, ruff and
+ESLint clean. mypy 60 errors — down from 64, none in changed files.
+
+## Production hardening — 2026-08-07
+
+A follow-up pass closed the deployment blockers the 2026-08-06 audit left
+open, scoped strictly to what blocks a real deployment — no product features.
+
+**Security.** `SecurityHeadersMiddleware` adds HSTS, `X-Content-Type-Options`,
+`X-Frame-Options`, `Referrer-Policy`, and a locked-down `Permissions-Policy`
+to every response. `JWT_SECRET`'s minimum rose from 16 to 32 characters,
+matching what `.env.example` already told people to use. `GET /metrics`
+accepts an optional `METRICS_TOKEN` bearer-token gate (open by default, for
+container-internal scraping). `app/core/audit.record()` — built during Phase
+9 groundwork but never called from anywhere — is now wired into
+register/login/logout/refresh and every workspace create/update/delete/
+membership/role-change endpoint, each write landing in the same transaction
+as the change it records.
+
+**Refresh-token revocation.** New `app/core/token_revocation`: a Redis
+denylist keyed by JWT `jti`, fail-open and circuit-broken like the existing
+rate limiter and cache (a Redis outage narrows the revocation window rather
+than locking out every user). `POST /auth/logout` now actually does
+something — it revokes the supplied refresh token — and the frontend's
+`logout()` now actually calls it (previously client-side only; the backend
+endpoint existed but nothing invoked it).
+
+**Embeddings fail loudly instead of silently degrading.**
+`build_embedding_provider()` used to log a warning and keep going whenever
+`EMBEDDING_PROVIDER=auto` resolved to the non-semantic hash provider. It now
+raises in `staging`/`production` — dev/test still boot keyless, and an
+explicit `EMBEDDING_PROVIDER=local` is honoured everywhere as a deliberate
+choice, not a silent accident. `main.py`'s `lifespan` calls it once at
+startup so a misconfigured deployment fails at boot, not on the first RAG
+request.
+
+**Infrastructure.** New `docker-compose.prod.yml` adds Caddy for TLS
+termination (automatic Let's Encrypt via a `DOMAIN` env var — the one thing
+this repo cannot supply for you: a real domain with DNS pointed at the host).
+`docker-compose.yml`'s `postgres`/`redis`/`api`/`web` now bind to `127.0.0.1`
+by default rather than `0.0.0.0`, since Compose concatenates `ports:` across
+`-f` files instead of letting an overlay retract them — the base file had to
+change for the proxy to mean anything.
+
+**Docker/dependency hygiene.** `apps/api/Dockerfile` now runs as a non-root
+user and installs from a new `requirements.lock.txt` (exact pins) instead of
+re-deriving an unpinned list from `pyproject.toml` on every build.
+`apps/web/Dockerfile` switched `npm install` → `npm ci`, which immediately
+surfaced a genuine, pre-existing bug: `apps/web/package-lock.json` didn't
+satisfy `apps/web/package.json` (missing transitive entries, and React
+resolving to 18.3.1 against a `"react": "19"` declaration). Repaired by
+regenerating the lockfile standalone. `npm install` had been tolerating this
+silently; anyone's first clean `npm ci` — this repo's own frontend CI runs
+one — would have hit it.
+
+Verified live: brought up the full `docker-compose.prod.yml` stack (fresh
+image builds, real Postgres/Redis/Caddy) and exercised it end-to-end over
+HTTPS — register, login, logout-then-refresh-rejected (revocation working
+against real Redis, not a test double), document upload, hybrid vector
+search, and a grounded agent answer with citation. `audit_log` rows
+confirmed written. Backend test count grew from 232 to 243; ruff and mypy
+clean on every touched file, `tsc`/ESLint/`next build` clean, 16/16 e2e
+tests pass.
+
+## Release engineering — 2026-08-08
+
+The hardening pass made the application deployable. This one made deploying
+it repeatable, and fixed the checks that were reporting success without
+checking anything.
+
+**Three CI steps gated nothing.** `mypy app || true` could not fail, under a
+comment that still read *"non-blocking during Phase 1; tighten in Phase 2"*
+with the repo at Phase 9. The 16 Playwright tests ran only on developer
+machines. And nothing compared `requirements.lock.txt` against
+`pyproject.toml`, even though the Docker image installs the first and CI
+installed the second — the same blind spot that let `apps/web/package-lock.json`
+drift until the first `npm ci` failed.
+
+All three now gate. mypy runs through `scripts/mypy_gate.py`, which permits
+the 60-error baseline and fails on any increase — and on a *decrease* too,
+printing the number to pin, so a cleanup can't quietly leave headroom for the
+next regression. The lockfile job installs from the lock alone and runs
+`pip check`.
+
+Backend CI was also red on arrival: the audit-logging commits landed
+unformatted and `ruff format --check` is a blocking step.
+
+**CD.** `docker.yml` built images and discarded them (`push: false`), with
+DEPLOYMENT.md telling readers to wire publishing up themselves — so "CI/CD"
+was an exit criterion nothing satisfied. Images now publish to GHCR, and
+`deploy.yml` pulls them onto the host over SSH: same revision as the images,
+`--no-build` so Compose can't decide to build Next.js on the production box,
+health-gated, with an external check afterwards because the container-local
+one passes with DNS, TLS, or the proxy broken.
+
+The web image refuses to publish unless `NEXT_PUBLIC_API_URL` is configured.
+Next.js inlines `NEXT_PUBLIC_*` at build time, so an image built against the
+localhost default starts perfectly and fails every API call in the browser.
+Better to fail the build.
+
+**Two latent bugs surfaced on the way.**
+
+`apps/api/.gitignore` contained a single `*`. Tracked files kept tracking, so
+nothing looked wrong, but every *new* backend file was silently dropped by
+`git add` — no warning, no `git status` entry. A `python -m venv apps/api`
+(instead of `apps/api/.venv`) had left it there, along with `Lib/`,
+`pyvenv.cfg`, and — Windows paths being case-insensitive — its `Scripts/`
+merged into the real `scripts/` source directory. Replaced with targeted
+rules and committed, so it cannot silently revert.
+
+Caddy never routed `/health`. The liveness probe is mounted on the app root
+rather than under `/api/v1`, so `handle /api/*` missed it and any external
+uptime check would have been answered by Next.js with a 404. `/ready` stays
+internal — it reports per-dependency reachability, which is not the
+internet's business.
+
+`scripts/verify.ps1` was also batch script under a PowerShell extension,
+referenced by nothing and describing itself as `bootstrap.bat` in its own
+header. Renamed to match.
+
+**Still open, deliberately.** The compliance/safety layer in Phase 9's row is
+not built — no content-safety filter, PII handling, or data
+retention/export policy. It is real work and none of it blocks a deployment,
+so it is named here rather than quietly folded into "shipped".
+
+Phase 6's benchmark table is still empty for the same honest reason as
+before: it needs live traffic and a promoted weight set. Deploying is what
+unblocks it.
 
 ## Note on phase numbering
 

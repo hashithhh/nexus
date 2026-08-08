@@ -64,7 +64,7 @@ function SessionRow({
   const queryClient = useQueryClient();
   const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const togglePin = useMutation({
-    mutationFn: () => sessionRepo.togglePin(session.id),
+    mutationFn: () => sessionRepo.togglePin(session.id, !session.pinned),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: qk.sessions }),
   });

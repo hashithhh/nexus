@@ -73,7 +73,14 @@ const DOCUMENT = {
   ],
 };
 
-/** SSE body exercising the full v2 event protocol. */
+/** Server turn id — addresses the attribution measured for this answer. */
+const MESSAGE_ID = "11111111-1111-4111-8111-111111111111";
+
+/**
+ * SSE body exercising the full v2 event protocol. Every frame carries
+ * `message_id` at the envelope's top level, as the real protocol does — the
+ * client reads it from there, not from the payload.
+ */
 const STREAM_BODY = [
   'event: meta\ndata: {"agent_name":"ResearchAgent","model_used":"gpt-4o"}',
   'event: thinking\ndata: {"text":"Comparing retrieval strategies."}',
@@ -84,7 +91,63 @@ const STREAM_BODY = [
   'event: delta\ndata: {"text":"with a shared substrate [1]."}',
   'event: done\ndata: {"usage":{"total_tokens":128}}',
   "",
-].join("\n\n");
+]
+  .map((frame) =>
+    frame.startsWith("event:")
+      ? frame.replace(/^data: \{/m, `data: {"message_id":"${MESSAGE_ID}",`)
+      : frame,
+  )
+  .join("\n\n");
+
+/**
+ * Attribution for the streamed answer. The two claims are deliberately split:
+ * one well-grounded, one that nothing retrieved supports — that pairing is
+ * what the grounding view exists to show.
+ */
+const ANSWER_TEXT = "Multi-agent memory works best with a shared substrate [1].";
+const ATTRIBUTION = {
+  run_id: "22222222-2222-4222-8222-222222222222",
+  message_id: MESSAGE_ID,
+  status: "complete",
+  route: "documents",
+  query: "How does multi-agent memory work?",
+  answer: ANSWER_TEXT,
+  created_at: "2026-07-05T10:00:00Z",
+  completed_at: "2026-07-05T10:00:02Z",
+  claims: [
+    {
+      claim_index: 0,
+      text: "Multi-agent memory works best",
+      char_start: 0,
+      char_end: 29,
+      support_score: 0.82,
+      supported: true,
+      sources: [
+        {
+          retrieval_id: "33333333-3333-4333-8333-333333333333",
+          chunk_id: "c-1",
+          document_id: "d-1",
+          filename: "memory-survey.pdf",
+          excerpt: "Agents share one memory substrate, so context compounds.",
+          rank: 0,
+          causal_score: 0.74,
+          necessity: 0.61,
+          sufficiency: 0.55,
+        },
+      ],
+    },
+    {
+      claim_index: 1,
+      text: " with a shared substrate [1].",
+      char_start: 29,
+      char_end: 58,
+      support_score: 0.12,
+      supported: false,
+      sources: [],
+    },
+  ],
+  unsupported_claim_count: 1,
+};
 
 interface MockWorkspace {
   id: string;
@@ -118,8 +181,19 @@ function createWorkspaceState() {
   return { workspaces, members, sharedSessions, sharedMemories, nextId: () => `ws-${++seq}` };
 }
 
+interface MockSession {
+  id: string;
+  title: string;
+  pinned: boolean;
+  created_at: string;
+  updated_at: string;
+  messages: unknown[];
+}
+
 export async function mockApi(page: Page) {
   const state = createWorkspaceState();
+  /** Server-side conversation store, per test run. */
+  const sessions = new Map<string, MockSession>();
 
   // Mock the collaboration WebSocket: on connect, deliver a presence_state
   // frame so the client shows "connected" without a real server.
@@ -140,9 +214,10 @@ export async function mockApi(page: Page) {
   });
 
   await page.route("**/api/v1/**", async (route) => {
-    const url = new URL(route.request().url());
+    const request = route.request();
+    const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api\/v1/, "");
-    const method = route.request().method();
+    const method = request.method();
     const json = (status: number, body: unknown) =>
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const now = new Date().toISOString();
@@ -308,10 +383,59 @@ export async function mockApi(page: Page) {
     }
     if (path === "/documents/search") return json(200, { query: "", results: [] });
 
-    // Sessions / documents list APIs don't exist yet — the app must fall
-    // back to local persistence when it sees 404s.
-    if (path === "/sessions" || path === "/documents") {
-      return json(404, { error: { code: "not_found", message: "Not implemented" } });
+    // Sessions are server-owned: the app reads and writes them here rather
+    // than mirroring an IndexedDB copy, so these have to behave like the
+    // real endpoints. `sessions` persists across requests within one test.
+    if (path === "/sessions" && method === "GET") {
+      return json(200, { items: [...sessions.values()] });
+    }
+    if (path === "/sessions" && method === "POST") {
+      const body = JSON.parse(request.postData() ?? "{}");
+      sessions.set(body.id, {
+        id: body.id,
+        title: body.title ?? "New chat",
+        pinned: body.pinned ?? false,
+        created_at: now,
+        updated_at: now,
+        messages: [],
+      });
+      return json(201, sessions.get(body.id));
+    }
+    const sessionMatch = path.match(/^\/sessions\/([^/]+)$/);
+    if (sessionMatch) {
+      const existing = sessions.get(sessionMatch[1]);
+      if (method === "GET") {
+        return existing
+          ? json(200, existing)
+          : json(404, { error: { code: "not_found", message: path } });
+      }
+      if (method === "PATCH" && existing) {
+        Object.assign(existing, JSON.parse(request.postData() ?? "{}"), {
+          updated_at: new Date().toISOString(),
+        });
+        return json(200, existing);
+      }
+      if (method === "DELETE") {
+        sessions.delete(sessionMatch[1]);
+        return json(200, { message: "deleted" });
+      }
+    }
+    const messagesMatch = path.match(/^\/sessions\/([^/]+)\/messages$/);
+    if (messagesMatch && method === "POST") {
+      const existing = sessions.get(messagesMatch[1]);
+      if (existing) {
+        existing.messages = JSON.parse(request.postData() ?? "{}").messages ?? [];
+        existing.updated_at = new Date().toISOString();
+      }
+      return json(200, { message: "saved" });
+    }
+
+    if (path === "/documents" && method === "GET") {
+      return json(200, { items: [DOCUMENT] });
+    }
+
+    if (path === `/attribution/${MESSAGE_ID}` && method === "GET") {
+      return json(200, ATTRIBUTION);
     }
 
     if (path === "/health") return json(200, { message: "ok" });

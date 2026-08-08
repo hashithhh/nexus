@@ -96,8 +96,6 @@ next-env.d.ts
 *.sqlite3
 *.db
 pgdata/
-neo4j/
-weaviate/
 redis/
 
 # ---- Docker ----

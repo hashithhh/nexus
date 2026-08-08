@@ -4,8 +4,38 @@ from __future__ import annotations
 
 import pytest
 
+from app.core import token_revocation
+
 VALID_EMAIL = "alice@example.com"
 VALID_PASSWORD = "SuperSecret-123"
+
+
+class FakeRedis:
+    """Just enough Redis for the revocation denylist (see test_token_revocation.py)."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, str] = {}
+
+    async def set(self, key: str, value: str, ex: int | None = None) -> None:
+        self.data[key] = value
+
+    async def exists(self, key: str) -> int:
+        return 1 if key in self.data else 0
+
+
+@pytest.fixture
+def fake_revocation_redis(monkeypatch):
+    """Give the revocation denylist a real (fake) Redis so logout has somewhere to write.
+
+    Without this, the module's Redis calls fail immediately in the offline
+    test environment and fall open — which is correct production behaviour,
+    but would make a test of the revocation path itself vacuous.
+    """
+    token_revocation.breaker.reset()
+    store = FakeRedis()
+    monkeypatch.setattr(token_revocation, "get_redis", lambda: store)
+    yield store
+    token_revocation.breaker.reset()
 
 
 @pytest.mark.asyncio
@@ -118,3 +148,40 @@ async def test_refresh_flow(client):
     # An invalid refresh token is rejected.
     bad = await client.post("/api/v1/auth/refresh", json={"refresh_token": "not-a-real-token"})
     assert bad.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_logout_with_no_body_still_succeeds(client):
+    """Older clients that predate revocation call /auth/logout with no body."""
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "frank@example.com", "password": VALID_PASSWORD},
+    )
+    access_token = reg.json()["access_token"]
+
+    response = await client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_logout_revokes_the_refresh_token(client, fake_revocation_redis):
+    reg = await client.post(
+        "/api/v1/auth/register",
+        json={"email": "grace@example.com", "password": VALID_PASSWORD},
+    )
+    access_token = reg.json()["access_token"]
+    refresh_token = reg.json()["refresh_token"]
+
+    logout = await client.post(
+        "/api/v1/auth/logout",
+        json={"refresh_token": refresh_token},
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert logout.status_code == 200
+
+    # The revoked refresh token can no longer mint new tokens.
+    reused = await client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    assert reused.status_code == 401

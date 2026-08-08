@@ -116,9 +116,19 @@ def test_all_prompts_forbid_internal_labels() -> None:
         assert "synthesizing" in prompt
 
 
-def test_empty_context_non_document_returns_bare_query() -> None:
-    assert build_grounded_prompt("hello", "", "both") == "hello"
-    assert build_grounded_prompt("hello", "", "memories") == "hello"
+def test_empty_context_non_document_answers_from_general_knowledge() -> None:
+    """Previously this returned the bare query.
+
+    That was the one path sending no rules at all — including the rule against
+    inventing a "Source:" line — which is exactly where a fabricated citation
+    is most likely, since the model has nothing to anchor to. It now carries
+    the hygiene rules and an explicit instruction to cite nothing.
+    """
+    for route in ("both", "memories"):
+        prompt = build_grounded_prompt("hello", "", route)
+        assert "hello" in prompt
+        assert "general knowledge" in prompt
+        assert "do not add a Source line" in prompt
 
 
 # ---------------------------------------------------------------- chunking

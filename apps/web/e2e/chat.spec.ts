@@ -62,3 +62,43 @@ test("persists, resumes, and deletes a conversation", async ({ page }) => {
     page.getByRole("link", { name: "Remember this conversation" }),
   ).toHaveCount(0);
 });
+
+test("shows measured groundedness inline and names the causing source", async ({
+  page,
+}) => {
+  await sendMessage(page, "How does multi-agent memory work?");
+  await page.waitForURL(/\/chat\/.+/);
+
+  // Attribution lands off the request path, so the control appears once the
+  // measurement arrives. It reports the unsupported count without being
+  // opened — an unread warning is not a warning.
+  // Exact match: the attribution panel's disclosure ("Why this answer ·
+  // 1 unsupported") also contains this phrase.
+  const toggle = page.getByRole("button", { name: "1 unsupported", exact: true });
+  await expect(toggle).toBeVisible();
+
+  await toggle.click();
+
+  // Each measured claim is its own <mark>: one grounded, one unsupported.
+  const claims = page.locator("mark");
+  await expect(claims).toHaveCount(2);
+
+  // Grounded claim: hovering names the chunk that caused it and states the
+  // counterfactual (support 0.82 → 0.21 without it). Assertions are scoped to
+  // the tooltip — "memory-survey.pdf" also appears in the source cards below.
+  await claims.first().hover();
+  await expect(page.getByRole("tooltip")).toContainText("Grounded");
+  await expect(page.getByRole("tooltip")).toContainText("memory-survey.pdf");
+  await expect(page.getByRole("tooltip")).toContainText("0.21");
+
+  // The unsupported claim is visually distinct from the grounded one without
+  // any interaction — that distinction is the point of the view. (Its tooltip
+  // copy is asserted in the unit-level check; driving a second Radix tooltip
+  // here only tests Radix's dismiss timing.)
+  await expect(claims.nth(1)).toHaveClass(/decoration-destructive/);
+  await expect(claims.first()).not.toHaveClass(/decoration-destructive/);
+
+  // Toggling back restores the formatted answer.
+  await toggle.click();
+  await expect(page.getByRole("button", { name: /^Citation 1/ })).toBeVisible();
+});

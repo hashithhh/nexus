@@ -1,7 +1,16 @@
 # ADR-0005: Plugin and tool runtime
 
 Date: 2026-08-03
-Status: Accepted
+Status: **Withdrawn** (2026-08-04) — the plugin ecosystem was removed before
+reaching `main`. The runtime decision below was never implemented: the WASM
+host it depends on needs a dependency not in this tree and artifact storage
+that does not exist, so what shipped was a registry for plugins that could not
+run. Kept as a record, not as a description of the system.
+
+The reasoning is still believed correct and should be the starting point if
+plugins are revisited — particularly the conclusion that in-process Python is
+not an option for untrusted code at any level of care. Implementation is
+recoverable from git history at `da5c331`.
 
 ## Context
 

@@ -84,3 +84,14 @@ class TokenPair(BaseModel):
 
 class RefreshRequest(BaseModel):
     refresh_token: str
+
+
+class LogoutRequest(BaseModel):
+    """Optional: the refresh token to revoke.
+
+    Older clients that predate revocation may call /auth/logout with no body
+    at all — the field is optional so that keeps working, it just means
+    nothing gets revoked server-side for that call.
+    """
+
+    refresh_token: str | None = None

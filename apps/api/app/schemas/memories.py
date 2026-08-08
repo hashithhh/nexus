@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer
 MemoryTypeLiteral = Literal[
     "episodic", "semantic", "procedural", "fact", "preference", "summary", "interaction"
 ]
-ExtractedMemoryTypeLiteral = Literal["fact", "preference", "summary", "interaction"]
 
 
 class MemoryCreate(BaseModel):
@@ -78,64 +77,3 @@ class MemorySearchResult(BaseModel):
 class MemorySearchResponse(BaseModel):
     query: str
     results: list[MemorySearchResult]
-
-
-# --- Memory pipeline endpoints (POST /memory/extract|store|process, GET /memory/retrieve) ---
-
-
-class MemoryExtractRequest(BaseModel):
-    user_message: str = Field(min_length=1, max_length=8000)
-    assistant_response: str | None = Field(default=None, max_length=16000)
-
-
-class ExtractedMemoryRead(BaseModel):
-    content: str
-    memory_type: ExtractedMemoryTypeLiteral
-    importance_score: float
-    slot: str | None
-    tags: list[str]
-    occurred_at: datetime
-
-
-class MemoryExtractResponse(BaseModel):
-    memories: list[ExtractedMemoryRead]
-    count: int
-
-
-class MemoryStoreRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=4000)
-    memory_type: ExtractedMemoryTypeLiteral = "fact"
-    importance: float = Field(default=0.5, ge=0.0, le=1.0)
-    tags: list[str] = Field(default_factory=list)
-
-
-class MemoryStoreResponse(BaseModel):
-    action: Literal["created", "updated", "merged", "skipped"]
-    memory: MemoryRead
-
-
-class RankedMemoryRead(BaseModel):
-    memory: MemoryRead
-    similarity: float
-    importance: float
-    recency: float
-    score: float
-
-
-class MemoryRetrieveResponse(BaseModel):
-    query: str
-    results: list[RankedMemoryRead]
-    context: str = Field(description="LLM-ready fused memory context block.")
-
-
-class MemoryProcessRequest(BaseModel):
-    user_message: str = Field(min_length=1, max_length=8000)
-    assistant_response: str | None = Field(default=None, max_length=16000)
-
-
-class MemoryProcessResponse(BaseModel):
-    created: list[MemoryRead]
-    updated: list[MemoryRead]
-    merged: list[MemoryRead]
-    skipped_count: int
-    pruned_count: int

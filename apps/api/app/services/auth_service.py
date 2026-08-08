@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import record as audit_record
 from app.core.config import get_settings
 from app.core.exceptions import AuthenticationError, ConflictError
 from app.core.security import (
@@ -18,6 +19,7 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
+from app.core.token_revocation import is_refresh_token_revoked, revoke_refresh_token
 from app.models.user import User, UserRole
 from app.schemas.auth import (
     RefreshRequest,
@@ -50,6 +52,13 @@ class AuthService:
         self.db.add(user)
         await self.db.flush()
         await self.db.refresh(user)
+        await audit_record(
+            self.db,
+            action="auth.user.registered",
+            resource_type="user",
+            actor=user,
+            resource_id=user.id,
+        )
         return user
 
     async def authenticate(self, payload: UserLogin) -> User:
@@ -61,6 +70,13 @@ class AuthService:
             raise AuthenticationError("Account is disabled")
         user.last_login_at = datetime.now(UTC)
         await self.db.flush()
+        await audit_record(
+            self.db,
+            action="auth.user.login_succeeded",
+            resource_type="user",
+            actor=user,
+            resource_id=user.id,
+        )
         return user
 
     async def issue_tokens(self, user: User) -> TokenPair:
@@ -93,6 +109,10 @@ class AuthService:
         except TokenError as e:
             raise AuthenticationError(str(e)) from e
 
+        jti = decoded.get("jti")
+        if jti and await is_refresh_token_revoked(str(jti)):
+            raise AuthenticationError("Refresh token has been revoked")
+
         try:
             user_id = uuid.UUID(str(decoded.get("sub")))
         except (ValueError, TypeError) as e:
@@ -101,4 +121,39 @@ class AuthService:
         user = await self.db.get(User, user_id)
         if user is None or not user.is_active:
             raise AuthenticationError("User not found or inactive")
+        await audit_record(
+            self.db,
+            action="auth.token.refreshed",
+            resource_type="user",
+            actor=user,
+            resource_id=user.id,
+        )
         return await self.issue_tokens(user)
+
+    async def logout(self, actor: User, refresh_token: str | None) -> None:
+        """Revoke ``refresh_token`` (if any) and record the logout.
+
+        Best-effort on the token: an invalid, expired, or missing refresh
+        token means there is nothing to revoke, not an error — logout always
+        succeeds from the caller's point of view. The access token that
+        authenticated this call is left to expire on its own (see
+        `app.core.token_revocation` for why access tokens aren't denylisted).
+        """
+        if refresh_token:
+            try:
+                decoded = decode_token(refresh_token, expected_type="refresh")
+            except TokenError:
+                decoded = None
+            if decoded is not None:
+                jti = decoded.get("jti")
+                exp = decoded.get("exp")
+                if jti and exp:
+                    ttl = int(exp - datetime.now(UTC).timestamp())
+                    await revoke_refresh_token(str(jti), ttl)
+        await audit_record(
+            self.db,
+            action="auth.user.logout",
+            resource_type="user",
+            actor=actor,
+            resource_id=actor.id,
+        )

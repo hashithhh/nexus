@@ -20,7 +20,6 @@ from app.api.routers import (
     documents,
     health,
     memories,
-    memory_pipeline,
     sessions,
     workspaces,
 )
@@ -33,8 +32,10 @@ from app.core.observability import (
     RequestIdMiddleware,
     configure_otel,
 )
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.redis import close_redis, get_redis
 from app.db.session import create_database_schema, dispose_engine
+from app.rag.embeddings.service import EmbeddingError, build_embedding_provider
 
 
 @asynccontextmanager
@@ -50,6 +51,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("database_schema_ready")
     except Exception as e:
         logger.exception("database_schema_initialization_failed", error=str(e))
+        raise
+
+    # Fail the whole process at boot, not the first RAG request, when
+    # EMBEDDING_PROVIDER=auto would silently degrade to non-semantic hash
+    # embeddings in staging/production (see build_embedding_provider()).
+    # Explicit EMBEDDING_PROVIDER=local is unaffected and does not raise.
+    try:
+        build_embedding_provider()
+        logger.info("embedding_provider_ready")
+    except EmbeddingError as e:
+        logger.exception("embedding_provider_misconfigured", error=str(e))
         raise
 
     # Warm the Redis connection so connection errors surface early.
@@ -88,6 +100,7 @@ def create_app() -> FastAPI:
 
     # --- Middleware (outermost first) ---
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(MetricsMiddleware)
     app.add_middleware(
         CORSMiddleware,
@@ -105,7 +118,6 @@ def create_app() -> FastAPI:
     api_router.include_router(documents.router)
     api_router.include_router(memories.router)
     api_router.include_router(sessions.router)
-    api_router.include_router(memory_pipeline.router)
     api_router.include_router(workspaces.router)
     api_router.include_router(collab.router)
     api_router.include_router(attribution.router)

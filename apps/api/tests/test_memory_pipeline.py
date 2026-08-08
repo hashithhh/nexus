@@ -217,7 +217,11 @@ def test_fusion_respects_token_budget_and_empty_input():
     assert 0 < context.count("- User fact") < 20  # some admitted, weakest dropped
 
     assert builder.build_memory_context("query", []) == ""
-    assert builder.inject_into_prompt("query", "") == "query"
+    # An empty context no longer yields the bare query: that path sent no
+    # rules, including the one forbidding an invented "Source:" line.
+    empty_context_prompt = builder.inject_into_prompt("query", "")
+    assert "query" in empty_context_prompt
+    assert "do not add a Source line" in empty_context_prompt
 
 
 # --------------------------------------------- hybrid retrieval + cross-source
@@ -325,92 +329,6 @@ async def test_evolution_prunes_stale_low_importance_memories(db_session):
     assert pruned == 1
     remaining = (await db_session.execute(select(Memory))).scalars().all()
     assert [m.id for m in remaining] == [fresh.id]
-
-
-# ------------------------------------------------------------------- endpoints
-
-
-@pytest.mark.asyncio
-async def test_memory_extract_endpoint(client):
-    headers = await _auth_headers(client, "extract@example.com")
-    response = await client.post(
-        "/api/v1/memory/extract",
-        headers=headers,
-        json={
-            "user_message": "I'm building a research agent. I prefer FastAPI over Flask.",
-            "assistant_response": "Great choice!",
-        },
-    )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["count"] == len(body["memories"]) >= 2
-    types = {m["memory_type"] for m in body["memories"]}
-    assert "summary" in types
-    assert "preference" in types
-    assert all(0.0 <= m["importance_score"] <= 1.0 for m in body["memories"])
-
-
-@pytest.mark.asyncio
-async def test_memory_store_endpoint_is_duplicate_safe(client):
-    headers = await _auth_headers(client, "store@example.com")
-    payload = {
-        "content": "User prefers concise answers",
-        "memory_type": "preference",
-        "importance": 0.8,
-    }
-
-    first = await client.post("/api/v1/memory/store", headers=headers, json=payload)
-    assert first.status_code == 201, first.text
-    assert first.json()["action"] == "created"
-
-    second = await client.post("/api/v1/memory/store", headers=headers, json=payload)
-    assert second.status_code == 201
-    assert second.json()["action"] == "skipped"
-    assert second.json()["memory"]["id"] == first.json()["memory"]["id"]
-
-
-@pytest.mark.asyncio
-async def test_memory_process_and_retrieve_end_to_end(client):
-    headers = await _auth_headers(client, "e2e@example.com")
-
-    processed = await client.post(
-        "/api/v1/memory/process",
-        headers=headers,
-        json={
-            "user_message": (
-                "I work at Acme. I prefer dark mode over light mode. "
-                "I'm building a task manager with FastAPI."
-            ),
-            "assistant_response": "Sounds like a solid stack.",
-        },
-    )
-    assert processed.status_code == 200, processed.text
-    body = processed.json()
-    assert len(body["created"]) >= 3
-    assert body["pruned_count"] == 0
-
-    retrieved = await client.get(
-        "/api/v1/memory/retrieve",
-        headers=headers,
-        params={"query": "what UI theme does the user like?", "top_k": 5},
-    )
-    assert retrieved.status_code == 200, retrieved.text
-    body = retrieved.json()
-    assert body["results"]
-    top_contents = [r["memory"]["content"] for r in body["results"]]
-    assert any("dark mode" in content for content in top_contents)
-    for result in body["results"]:
-        assert set(result) >= {"memory", "similarity", "importance", "recency", "score"}
-    assert "### Memory Context" in body["context"]
-    assert "dark mode" in body["context"]
-
-
-@pytest.mark.asyncio
-async def test_memory_endpoints_require_auth(client):
-    response = await client.post("/api/v1/memory/process", json={"user_message": "I like tests."})
-    assert response.status_code == 401
-    response = await client.get("/api/v1/memory/retrieve", params={"query": "anything"})
-    assert response.status_code == 401
 
 
 # -------------------------------------------------------------- RAG integration

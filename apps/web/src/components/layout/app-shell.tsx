@@ -13,7 +13,6 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useMounted } from "@/hooks/use-mounted";
 import { useShortcut } from "@/hooks/use-shortcut";
 import { qk } from "@/lib/query-keys";
-import { syncSessions } from "@/lib/sessions";
 import { useUiStore } from "@/store/ui-store";
 import { cn } from "@/lib/utils";
 
@@ -23,18 +22,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const mounted = useMounted();
   const queryClient = useQueryClient();
 
-  // Reconcile conversations with the backend (when its sessions API
-  // exists) on mount and whenever connectivity returns.
+  // The backend owns conversations, so "reconciling" is just refetching.
+  // Connectivity returning is the one moment React Query's own staleness
+  // rules cannot infer, so it stays wired.
   useEffect(() => {
-    const sync = () =>
-      void syncSessions().then((available) => {
-        if (available) {
-          void queryClient.invalidateQueries({ queryKey: qk.sessions });
-        }
-      });
-    sync();
-    window.addEventListener("online", sync);
-    return () => window.removeEventListener("online", sync);
+    const refetch = () =>
+      void queryClient.invalidateQueries({ queryKey: qk.sessions });
+    window.addEventListener("online", refetch);
+    return () => window.removeEventListener("online", refetch);
   }, [queryClient]);
   const {
     sidebarCollapsed,

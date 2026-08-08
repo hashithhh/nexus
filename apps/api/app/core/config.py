@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
     # --- JWT / Auth ---
-    jwt_secret: str = Field(min_length=16)
+    jwt_secret: str = Field(min_length=32)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 7
@@ -63,16 +63,6 @@ class Settings(BaseSettings):
     # --- Redis ---
     redis_url: RedisDsn = RedisDsn.build(scheme="redis", host="redis", port=6379, path="/0")
 
-    # --- Neo4j ---
-    neo4j_uri: str = "bolt://neo4j:7687"
-    neo4j_user: str = "neo4j"
-    neo4j_password: str = "neo4jpassword"
-
-    # --- Weaviate ---
-    weaviate_url: str = "http://weaviate:8080"
-    weaviate_grpc_url: str = "http://weaviate:50051"
-    weaviate_api_key: str | None = None
-
     # --- LLM Providers ---
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
@@ -85,8 +75,20 @@ class Settings(BaseSettings):
     llm_provider: str | None = None
 
     # --- RAG / Embeddings ---
-    embedding_provider: str = "local"
-    embedding_model: str = "local-hash-embedding-v1"
+    # auto → OpenAI when OPENAI_API_KEY is set, else the offline hash provider
+    # (which has no semantic content — see rag/embeddings/service.py).
+    # Force one with "openai" or "local".
+    embedding_provider: str = "auto"
+    embedding_model: str = "text-embedding-3-small"
+    # Model name recorded alongside hash vectors. Distinct from
+    # `embedding_model` so switching providers cannot leave rows claiming to be
+    # OpenAI vectors when they are hashes — the reindex script tells them apart
+    # by this name (see scripts/reindex_embeddings.py).
+    embedding_local_model: str = "local-hash-embedding-v1"
+    # Must match the vector(N) column width in migration 0002. text-embedding-3-*
+    # are Matryoshka models, so they serve this width natively via the
+    # `dimensions` request parameter — changing it requires a schema migration
+    # AND a full reindex.
     embedding_dimension: int = 384
     embedding_cache_size: int = 2048
     rag_chunk_size: int = 1000
@@ -102,6 +104,12 @@ class Settings(BaseSettings):
     # Minimum evidence to keep a retrieved chunk: below this vector similarity
     # AND with no keyword hits, a chunk is treated as noise and dropped.
     rag_min_vector_score: float = 0.15
+    # Absolute relevance floor. Unlike the rank-normalised fusion score, this
+    # is measured against the query itself, so it means the same thing whether
+    # a search returned two candidates or two hundred. A chunk clearing no
+    # floor is not the "least bad" answer — it is not an answer, and retrieval
+    # returns nothing rather than handing the model irrelevant text to cite.
+    rag_min_relevance: float = 0.28
     memory_retrieval_top_k: int = 5
     memory_retrieval_score_threshold: float = 0.15
     memory_extraction_enabled: bool = True
@@ -182,6 +190,11 @@ class Settings(BaseSettings):
     otel_service_name: str = "research-api"
     enable_otel: bool = False
     prometheus_multiproc_dir: str | None = None
+    # Bearer token required to read /metrics. Unset (the default) leaves the
+    # endpoint open, which is fine for a container-internal Prometheus scrape
+    # but must be set whenever the API's port is reachable from outside the
+    # deployment network.
+    metrics_token: str | None = None
 
     # --- Derived properties ---
     @property
@@ -233,8 +246,12 @@ class Settings(BaseSettings):
     @field_validator("jwt_secret")
     @classmethod
     def _validate_secret(cls, v: str) -> str:
-        if len(v) < 16:
-            raise ValueError("JWT_SECRET must be at least 16 characters")
+        # 32 chars matches the guidance in .env.example — enough entropy that
+        # a brute-forced HS256 secret isn't a realistic attack even if it
+        # somehow leaked (it also should never be brute-forceable in the
+        # first place; this is a floor, not the whole defense).
+        if len(v) < 32:
+            raise ValueError("JWT_SECRET must be at least 32 characters")
         # Refuse the obvious placeholder used in the example file.
         if v.startswith("change-me"):
             raise ValueError("JWT_SECRET must be changed from the default placeholder")

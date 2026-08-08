@@ -7,11 +7,15 @@ load balancer can stop routing requests.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+import hmac
+
+from fastapi import APIRouter, Depends, Request, status
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
+from app.core.exceptions import AuthenticationError
 from app.core.logging import get_logger
 from app.core.observability import metrics_response
 from app.db.redis import get_redis
@@ -55,6 +59,22 @@ async def ready(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     )
 
 
-@router.get("/metrics", include_in_schema=False)
+def _require_metrics_access(request: Request) -> None:
+    """Gate `/metrics` behind a bearer token when one is configured.
+
+    Left open when ``METRICS_TOKEN`` is unset — the usual case for a
+    container-internal Prometheus scrape on a network no external client can
+    reach. Deployments that expose the API port publicly must set the token.
+    """
+    settings = get_settings()
+    if not settings.metrics_token:
+        return
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(token.strip(), settings.metrics_token):
+        raise AuthenticationError("Missing or invalid metrics token")
+
+
+@router.get("/metrics", include_in_schema=False, dependencies=[Depends(_require_metrics_access)])
 async def metrics() -> Response:
     return metrics_response()

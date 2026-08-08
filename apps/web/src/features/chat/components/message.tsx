@@ -1,7 +1,8 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Check, Copy, RefreshCw } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Copy, RefreshCw, ShieldCheck } from "lucide-react";
 
 import { NexusMark } from "@/components/brand/nexus-logo";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +13,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AttributionPanel } from "@/features/chat/components/attribution-panel";
+import { GroundedAnswer } from "@/features/chat/components/grounded-answer";
 import { Markdown } from "@/features/chat/components/markdown";
+import { attributionApi } from "@/lib/attribution-api";
+import { qk } from "@/lib/query-keys";
 import { ReasoningDisclosure } from "@/features/chat/components/reasoning";
 import { SourceCards } from "@/features/chat/components/sources";
 import { ToolCardList } from "@/features/chat/components/tool-card";
@@ -50,6 +54,17 @@ function MessageImpl({
   onOpenSource,
 }: MessageProps) {
   const { copied, copy } = useCopy(message.content);
+  const [grounded, setGrounded] = useState(false);
+
+  // Shares the attribution panel's cache entry — mounting this costs no
+  // extra request, and the toggle only appears once a measurement exists.
+  const { data: attribution } = useQuery({
+    queryKey: qk.attribution(message.serverMessageId ?? ""),
+    queryFn: () => attributionApi.get(message.serverMessageId!),
+    enabled: Boolean(message.serverMessageId) && !message.error,
+  });
+  const claims = attribution?.claims ?? [];
+  const unsupported = attribution?.unsupported_claim_count ?? 0;
 
   if (message.role === "user") {
     return (
@@ -99,6 +114,8 @@ function MessageImpl({
             <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-[13px] text-destructive">
               {message.content}
             </div>
+          ) : grounded && claims.length > 0 ? (
+            <GroundedAnswer content={message.content} claims={claims} />
           ) : (
             <Markdown
               content={message.content}
@@ -119,10 +136,40 @@ function MessageImpl({
 
           <div
             className={cn(
-              "mt-2 flex items-center gap-1 opacity-0 transition-opacity duration-150",
-              "group-hover:opacity-100 focus-within:opacity-100",
+              "mt-2 flex items-center gap-1 transition-opacity duration-150",
+              // The grounding toggle stays visible while it is on, and when
+              // something is unsupported — a hidden warning is not a warning.
+              grounded || unsupported > 0
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
             )}
           >
+            {claims.length > 0 && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant={grounded ? "secondary" : "ghost"}
+                    size="xs"
+                    onClick={() => setGrounded((on) => !on)}
+                    aria-pressed={grounded}
+                    className={cn(
+                      "gap-1.5",
+                      unsupported > 0 && !grounded && "text-warning",
+                    )}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {unsupported > 0
+                      ? `${unsupported} unsupported`
+                      : "Grounding"}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {grounded
+                    ? "Back to formatted answer"
+                    : "Show which source caused each sentence"}
+                </TooltipContent>
+              </Tooltip>
+            )}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -164,7 +211,9 @@ export const Message = memo(
     prev.message.id === next.message.id &&
     prev.message.content === next.message.content &&
     // The server id arrives with the stream; without it here the attribution
-    // panel would never mount on an already-rendered message.
+    // panel and the grounding toggle would never mount on an already-rendered
+    // message. (Attribution itself arrives via React Query, which re-renders
+    // this component through the store rather than through props.)
     prev.message.serverMessageId === next.message.serverMessageId &&
     prev.isLast === next.isLast,
 );

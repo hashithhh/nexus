@@ -1,0 +1,53 @@
+# Reverse proxy / TLS termination for docker-compose.prod.yml.
+#
+# {$DOMAIN} must be a real, publicly resolvable domain pointed at this host's
+# IP for Caddy to obtain a certificate automatically (ACME/Let's Encrypt) —
+# that domain and DNS record are the one thing this repo cannot provide for
+# you. Until DOMAIN is set to a real name, this file falls back to serving
+# plain HTTP on :80 so the stack is still usable behind another TLS
+# terminator (a cloud load balancer, Cloudflare, etc.) or for local testing.
+#
+# Set DOMAIN in .env, e.g. DOMAIN=research.example.com, then:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build
+
+{$DOMAIN:localhost} {
+	encode gzip
+
+	# Everything the backend owns lives under /api/v1 — see
+	# app/main.py's api_router prefix. This one rule also covers the SSE
+	# agent stream and the workspace WebSocket, since both are plain HTTP(S)
+	# from Caddy's point of view (it upgrades WebSocket connections
+	# automatically) and both are mounted under /api.
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# The liveness probe is mounted at the application root, not under
+	# /api/v1 (see app/main.py — health.router is included on `app` while
+	# everything else goes through the prefixed api_router), so the rule
+	# above does not cover it, and an unrouted /health would be served by
+	# Next.js as a 404. Uptime monitors and the deploy workflow's public
+	# check both need it reachable.
+	#
+	# Only /health is exposed. /ready deliberately is not: it reports
+	# whether Postgres and Redis are each reachable, which is useful to a
+	# load balancer inside the network and needless detail to hand the
+	# internet.
+	handle /health {
+		reverse_proxy api:8000
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	# Belt-and-suspenders: the API already sets these via
+	# SecurityHeadersMiddleware, but frontend responses pass through Caddy
+	# without ever reaching FastAPI, so they need setting here too.
+	header {
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}

@@ -10,6 +10,7 @@ from app.core.ratelimit import rate_limit
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.auth import (
+    LogoutRequest,
     RefreshRequest,
     TokenPair,
     TokenResponse,
@@ -70,9 +71,18 @@ async def me(current_user: User = CurrentUser) -> User:
 
 
 @router.post("/logout", response_model=Message)
-async def logout(current_user: User = CurrentUser) -> Message:
-    """Stateless logout. Client discards tokens.
+async def logout(
+    payload: LogoutRequest | None = None,
+    current_user: User = CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> Message:
+    """Revoke the caller's refresh token (if supplied) so it cannot be reused.
 
-    Token revocation via a Redis denylist is added in a later phase.
+    The access token that authenticated this call is left to expire on its
+    own — see `app.core.token_revocation` for why only refresh tokens are
+    denylisted.
     """
+    service = AuthService(db)
+    await service.logout(current_user, payload.refresh_token if payload else None)
+    await db.commit()
     return Message(message="Logged out")

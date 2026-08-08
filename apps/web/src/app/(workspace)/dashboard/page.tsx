@@ -14,10 +14,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { documentRegistry } from "@/features/knowledge/registry";
 import { api } from "@/lib/api-client";
 import type { MemoryListResponse } from "@/lib/api-types";
 import { qk } from "@/lib/query-keys";
+import { listDocuments } from "@/lib/documents-api";
 import { sessionRepo } from "@/lib/sessions";
 import { useAgentsStore } from "@/store/agents-store";
 import { useAuthStore } from "@/store/auth-store";
@@ -80,7 +80,7 @@ export default function DashboardPage() {
   });
   const documentsQuery = useQuery({
     queryKey: qk.documents,
-    queryFn: () => documentRegistry.list(),
+    queryFn: listDocuments,
   });
 
   const healthQuery = useQuery({
