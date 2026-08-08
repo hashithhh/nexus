@@ -45,7 +45,7 @@ class ManagerAgent:
         history: list[dict[str, str]] | None = None,
         emit: EmitFn | None = None,
         workspace_ids: list[uuid.UUID] | None = None,
-    ) -> dict[str, str | int | None]:
+    ) -> dict[str, str | int | bool | list[str] | None]:
         """Process user query by routing to the selected agent and executing it.
 
         With ``emit`` set, publishes SSE v2 events for the real pipeline
@@ -117,4 +117,6 @@ class ManagerAgent:
             "response": result.response,
             "model_used": result.model_used,
             "token_count": agent.last_usage,
+            "flagged": result.flagged,
+            "flagged_categories": result.flagged_categories,
         }

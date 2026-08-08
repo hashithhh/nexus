@@ -15,6 +15,7 @@ import httpx
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.safety import SafetyVerdict, assess_content
 from app.core.config import get_settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
@@ -38,6 +39,18 @@ class AgentLLMCallError(AppError):
 
     status_code = 502
     code = "agent_llm_call_error"
+
+
+class ContentSafetyError(AppError):
+    """Raised when a generated response fails the content-safety check.
+
+    422 (not 500): the request itself was well-formed, but the *answer* it
+    would have produced was withheld — the same class of "your input was
+    fine, the outcome wasn't" as a validation error.
+    """
+
+    status_code = 422
+    code = "content_safety_blocked"
 
 
 _OPENAI_COMPATIBLE_ENDPOINTS = {
@@ -109,6 +122,13 @@ class AgentRunResult(BaseModel):
     agent_name: str = Field(..., description="Agent that produced the response.")
     response: str = Field(..., description="Generated assistant response.")
     model_used: str = Field(..., description="Resolved LLM model used for execution.")
+    # Content safety (Phase 9): a blocked response never reaches here — see
+    # ContentSafetyError — so these describe only the "allowed through with a
+    # caveat" case.
+    flagged: bool = Field(False, description="Whether the response tripped a safety flag.")
+    flagged_categories: list[str] = Field(
+        default_factory=list, description="Safety categories that were flagged, if any."
+    )
 
 
 class BaseAgent:
@@ -130,6 +150,9 @@ class BaseAgent:
         # Total tokens for the most recent completion (agents are
         # per-request instances, so this never crosses requests).
         self.last_usage: int | None = None
+        # Content-safety verdict for the most recent completion; see
+        # ContentSafetyError for the blocked case, which raises instead.
+        self.last_safety: SafetyVerdict = SafetyVerdict()
 
     def get_model(self, override_model: str | None = None) -> str:
         """Determine which model to use, falling back to application defaults."""
@@ -206,6 +229,38 @@ class BaseAgent:
                         "token_count": self.last_usage,
                     },
                 )
+            # Content safety (Phase 9): checked before the answer is stored to
+            # memory or returned to the caller. Blocked responses never reach
+            # either path — the exception aborts this run.
+            if get_settings().content_safety_enabled:
+                verdict = assess_content(response_text)
+                if verdict.blocked:
+                    logger.warning(
+                        "agent_response_blocked",
+                        agent=self.name,
+                        categories=verdict.categories,
+                    )
+                    if emit:
+                        await emit(
+                            "moderation",
+                            {"action": "blocked", "categories": verdict.categories},
+                        )
+                    raise ContentSafetyError(
+                        verdict.reason or "Response withheld by content-safety policy.",
+                        categories=verdict.categories,
+                    )
+                self.last_safety = verdict
+                if verdict.flagged:
+                    logger.warning(
+                        "agent_response_flagged",
+                        agent=self.name,
+                        categories=verdict.categories,
+                    )
+                    if emit:
+                        await emit(
+                            "moderation",
+                            {"action": "flagged", "categories": verdict.categories},
+                        )
             if pipeline is not None and get_settings().memory_extraction_enabled:
                 await self._store_memories(pipeline, query, response_text, user_id, emit)
             logger.info("agent_execution_success", agent=self.name, model=selected_model)
@@ -349,6 +404,8 @@ class BaseAgent:
             agent_name=self.name,
             response=response.strip(),
             model_used=model_used,
+            flagged=self.last_safety.flagged,
+            flagged_categories=self.last_safety.categories,
         )
 
     async def _call_llm(

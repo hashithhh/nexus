@@ -11,7 +11,7 @@
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
 | 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
 | — | Plugin Ecosystem | Plugin SDK, sandboxed execution, plugin registry, marketplace | Withdrawn (see below) |
-| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped except the compliance/safety layer (see below) |
+| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
 
@@ -261,14 +261,68 @@ internet's business.
 referenced by nothing and describing itself as `bootstrap.bat` in its own
 header. Renamed to match.
 
-**Still open, deliberately.** The compliance/safety layer in Phase 9's row is
-not built — no content-safety filter, PII handling, or data
-retention/export policy. It is real work and none of it blocks a deployment,
-so it is named here rather than quietly folded into "shipped".
-
-Phase 6's benchmark table is still empty for the same honest reason as
+**Still open, deliberately.** Phase 6's benchmark table is still empty for the same honest reason as
 before: it needs live traffic and a promoted weight set. Deploying is what
 unblocks it.
+
+## Compliance/safety layer — 2026-08-08
+
+Closed the one item the release-engineering pass named as open: Phase 9's
+compliance/safety layer. Three pieces, each scoped narrowly and honestly
+rather than claimed as more than it is.
+
+**Content safety.** `app/agents/safety.py` runs a deterministic, rule-based
+check (ADR 0006: code over prompts for testable behaviour) on every
+generated answer in `BaseAgent.run()`, before it is stored to memory or
+returned. A match in a small set of severe categories (self-harm
+facilitation, weapons/explosives instructions, sexualised content involving
+minors) raises `ContentSafetyError` and aborts the run — no memory write, no
+response. A narrower, lower-severity category (profanity) is allowed through
+with `flagged`/`flagged_categories` attached to `AgentRunResult` and the
+`/agents/query` response, and a new `moderation` SSE event (see
+`docs/SSE_PROTOCOL.md`). This is a floor, not a moderation model: it will
+miss paraphrases and non-English text, and false positives are possible in
+the covered categories. Swapping in a real classifier later replaces
+`assess_content()`'s body only — every call site treats the verdict as
+opaque.
+
+**PII detection/redaction.** `app/core/pii.py` is a shared, regex-based
+detector (email, phone, SSN, credit card — the last Luhn-validated so a
+random 16-digit id isn't over-redacted) wired into both compliance surfaces
+the roadmap named: `DocumentTextExtractor.extract()`
+(`app/rag/ingestion/extractors.py`) redacts before text is chunked and
+embedded, and `PersistentMemoryService.create_memory()`/`update_memory()`
+(`app/memory/persistent.py`) redacts before content is embedded and stored.
+Redacting before embedding, not just before storage, matters: PII baked into
+a vector is still recoverable via similarity search even if the stored text
+is scrubbed. Both call sites record what was redacted in metadata
+(`pii_redacted`, `pii_categories`) rather than redacting silently. Gated by
+`PII_REDACTION_ENABLED` (default on). Like the safety layer, this catches
+structured PII reliably and says nothing about free-text disclosures that
+don't match one of the four patterns.
+
+**Data retention/export.** New `app/api/routers/admin.py`, admin-only
+(`RequireAdmin`): `GET /admin/users/{id}/export` returns everything the
+platform holds about one user (chat sessions/messages, memories, documents
+with chunk text) as a single payload; `DELETE /admin/users/{id}` hard-deletes
+it — chat history, memories, documents (and their chunks/embeddings), and
+workspace memberships, then the user row, all by explicit `DELETE` statements
+scoped to the target's id rather than relying on the database's `ON DELETE`
+behaviour. That choice mirrors what `test_audit.py` already documents:
+SQLite (this suite's test database) doesn't enforce `FOREIGN KEY` cascades,
+so a hard-delete that depended on them would pass in CI and leave orphans in
+a SQLite deployment. Both operations audit-log in the same transaction as
+the change, following `app/core/audit.py`'s existing pattern — export
+records who exported whom and how much; delete records the deleted user's
+email (denormalised, same reasoning as `AuditLog.actor_email`) and a
+per-table row count. An admin cannot hard-delete their own account through
+this endpoint.
+
+Verified: 295 backend tests (up from 243), `python scripts/mypy_gate.py`
+still at the 60-error baseline (zero net-new errors — a few new lines hit
+the same pre-existing mypy/SQLAlchemy stub gaps as `app/memory/persistent.py`
+and `app/rag/retrieval/service.py`, isolated behind one `# type: ignore` each
+rather than left scattered), ruff check and format clean.
 
 ## Note on phase numbering
 

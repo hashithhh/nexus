@@ -77,10 +77,13 @@ async def query_agents(
         agent_name=str(result["agent_name"]),
         model_used=str(result["model_used"]),
     )
+    flagged_categories = result.get("flagged_categories")
     return AgentQueryResponse(
         agent_name=str(result["agent_name"]),
         response=str(result["response"]),
         model_used=str(result["model_used"]),
+        flagged=bool(result.get("flagged", False)),
+        flagged_categories=flagged_categories if isinstance(flagged_categories, list) else [],
     )
 
 
@@ -96,7 +99,8 @@ async def query_agents_stream(
 
         reasoning → agent_start → tool_call/tool_result (retrieval)
         → citation* → context_update → source* (memories)
-        → telemetry (LLM) → tool_call/tool_result (memory write)
+        → telemetry (LLM) → moderation? (flagged/blocked)
+        → tool_call/tool_result (memory write, skipped if blocked)
         → agent_finish → delta* → done
 
     Pipeline-stage events are flushed live while the agent works; response
@@ -122,7 +126,7 @@ async def query_agents_stream(
     async def emit(event: str, data: dict) -> None:
         await queue.put((event, data))
 
-    async def run_pipeline() -> dict[str, str | int | None]:
+    async def run_pipeline() -> dict[str, str | int | bool | list[str] | None]:
         try:
             workspace_ids = await member_workspace_ids(db, current_user.id)
             result = await manager.process_query(

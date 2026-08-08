@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.exceptions import NotFoundError
+from app.core.pii import redact_pii
 from app.models.rag import Memory
 from app.rag.embeddings.service import EmbeddingService
 
@@ -56,8 +57,17 @@ class PersistentMemoryService:
         importance: float = 0.5,
     ) -> Memory:
         normalized = content.strip()
-        vector = await self.embedding_service.embed_memories([normalized])
         memory_metadata = {**(metadata or {}), "importance": importance}
+        if get_settings().pii_redaction_enabled:
+            redaction = redact_pii(normalized)
+            if redaction.count:
+                # Redact before embedding, not just before storage — PII
+                # embedded into the vector would still be recoverable via
+                # similarity search even with the stored text scrubbed.
+                normalized = redaction.text
+                memory_metadata["pii_redacted"] = True
+                memory_metadata["pii_categories"] = redaction.categories
+        vector = await self.embedding_service.embed_memories([normalized])
         memory = Memory(
             id=uuid.uuid4(),
             owner_id=owner_id,
@@ -90,7 +100,13 @@ class PersistentMemoryService:
         next_embedding = memory.embedding
         next_model = memory.embedding_model
         next_dimension = memory.embedding_dimension
+        pii_categories: list[str] = []
         if content is not None:
+            if get_settings().pii_redaction_enabled:
+                redaction = redact_pii(next_content)
+                if redaction.count:
+                    next_content = redaction.text
+                    pii_categories = redaction.categories
             next_embedding = (await self.embedding_service.embed_memories([next_content]))[0]
             next_model = self.embedding_service.model
             next_dimension = self.embedding_service.dimension
@@ -100,6 +116,9 @@ class PersistentMemoryService:
             next_metadata.update(metadata)
         if importance is not None:
             next_metadata["importance"] = importance
+        if pii_categories:
+            next_metadata["pii_redacted"] = True
+            next_metadata["pii_categories"] = pii_categories
         if self._is_postgres:
             await self._update_pgvector_memory(
                 memory_id=memory.id,
