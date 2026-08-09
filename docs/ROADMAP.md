@@ -338,7 +338,8 @@ email (denormalised, same reasoning as `AuditLog.actor_email`) and a
 per-table row count. An admin cannot hard-delete their own account through
 this endpoint.
 
-Verified: 295 backend tests (up from 243), `python scripts/mypy_gate.py`
+Verified: 280 backend tests (up from 243 — the three new test files add 37
+collected cases), `python scripts/mypy_gate.py`
 still at the 60-error baseline (zero net-new errors — a few new lines hit
 the same pre-existing mypy/SQLAlchemy stub gaps as `app/memory/persistent.py`
 and `app/rag/retrieval/service.py`, isolated behind one `# type: ignore` each
