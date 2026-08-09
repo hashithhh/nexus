@@ -9,9 +9,9 @@
 | 5 | Research Workspace | Visual task canvas, agent graph, workspace sharing | Shipped |
 | 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Code shipped (4/4); benchmark unrun |
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
-| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped |
+| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped; "load balancing" is the app-level leader lock only — no LB or ingress ships |
 | — | Plugin Ecosystem | Plugin SDK, sandboxed execution, plugin registry, marketplace | Withdrawn (see below) |
-| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped |
+| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped; monitoring is a `/metrics` endpoint only — no scraper, dashboard, or alerting |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
 
@@ -39,13 +39,18 @@ tests, not on production evidence.
 | Rate limiting | `app/core/ratelimit.py` — per-user/IP, fail-open, circuit-broken |
 | Caching | `app/core/cache.py` — shared Redis tier behind the in-process embedding LRU |
 | API integrations layer | `app/integrations/connector.py` — timeouts, method-aware retries, per-provider breaker |
-| Load balancing | `app/core/leader.py` — cluster leader lock; removes the Phase 6 "one worker only" runbook step |
+| Load balancing (app-level only) | `app/core/leader.py` — cluster leader lock; removes the Phase 6 "one worker only" runbook step. Makes running replicas *correct*; does not run them |
 
 Carry forward:
 
 - **Load balancing is application-level only.** The app is now safe to run as
   multiple replicas; no LB, ingress, or autoscaling configuration ships with
-  it, and `DEPLOYMENT.md` describes a single-instance topology.
+  it, and `DEPLOYMENT.md` describes a single-instance topology. What Phase 7
+  delivered is the shared-state safety that makes scaling out correct — rate
+  limiting, cache, and the training lock all coordinating through one Redis.
+  The infrastructure to actually run more than one replica is still unwritten.
+  See DEPLOYMENT.md's "Running multiple replicas (Phase 7)" section, which has
+  the per-mechanism failure directions and the same "Not included" caveat.
 
 ## Plugin ecosystem — withdrawn
 
@@ -261,9 +266,24 @@ internet's business.
 referenced by nothing and describing itself as `bootstrap.bat` in its own
 header. Renamed to match.
 
-**Still open, deliberately.** Phase 6's benchmark table is still empty for the same honest reason as
-before: it needs live traffic and a promoted weight set. Deploying is what
-unblocks it.
+**Still open, deliberately.**
+
+- Phase 6's benchmark table is still empty for the same honest reason as
+  before: it needs live traffic and a promoted weight set. Deploying is what
+  unblocks it.
+- **Phase 9's "monitoring & alerts" is half-delivered, and the phase row now
+  says so.** What ships is the `/metrics` endpoint — Prometheus format,
+  requests/s, p95 latency, in-flight requests, and `METRICS_TOKEN` bearer auth
+  once the port is reachable from anywhere the scraper isn't. What does not
+  ship is everything downstream of it: no scraper, no dashboard, and **no
+  alerting of any kind** — no rules, no routing, nothing that pages anyone.
+  The Prometheus + Grafana containers were removed on 2026-08-06 (see the MVP
+  scope reduction above) on the argument that every host already has somewhere
+  to send a standard endpoint; that argument covers the scraper and dashboard,
+  but it was never an argument for having no alerts, and the exit criterion
+  was ticked as though it were. An operator pointing their own Prometheus at
+  `/metrics` still has to write every rule themselves. DEPLOYMENT.md's
+  "Observability" section has always described this accurately.
 
 ## Compliance/safety layer — 2026-08-08
 
@@ -323,6 +343,31 @@ still at the 60-error baseline (zero net-new errors — a few new lines hit
 the same pre-existing mypy/SQLAlchemy stub gaps as `app/memory/persistent.py`
 and `app/rag/retrieval/service.py`, isolated behind one `# type: ignore` each
 rather than left scattered), ruff check and format clean.
+
+**Frontend, 2026-08-09 (commit `78ade7a`).** The three pieces above shipped
+with nothing in the UI consuming any of them: flagged answers rendered
+identically to clean ones, and the export/hard-delete endpoints had no caller
+but `curl`. A compliance control nobody can see or reach is not a delivered
+compliance control, so this closes that gap.
+
+| Surface | What landed |
+|---|---|
+| Chat | `moderation` SSE events and `AgentQueryResponse.flagged` flow through `api-client` → `chat-store` → `use-agent-stream` → `StoredMessage` into a "Flagged" badge on the assistant message, mirroring the existing "Stopped" badge; the tooltip names the matched categories |
+| Settings | Admin-only section calling `GET`/`DELETE /admin/users/{id}` — export downloads the data-subject payload as `nexus-export-<id>.json`, hard-delete requires typing `DELETE` to confirm, mirroring the existing "Forget all memories" danger-zone pattern |
+| e2e | `mockApi()` gained an `asAdmin` option; `admin.spec.ts` covers the section staying hidden for non-admins, export, and hard-delete (3 tests, bringing e2e to 19) |
+
+Two limits worth stating rather than discovering later. **Hiding the Admin
+section is presentation, not access control** — it keys off `user.role` in the
+browser, and the only real enforcement is `RequireAdmin` on the server; the
+endpoints are as safe as they were, but nobody should read the hidden nav item
+as a second lock. And **there is no user picker**: the operator pastes a user
+id into the field directly, because no admin user-search endpoint exists and
+inventing one was out of scope for a UI-wiring pass. That is a deliberate
+rough edge, not an oversight — it makes the destructive path require knowing
+exactly whose id you typed.
+
+Verified: `tsc --noEmit` and `next lint` clean, `admin.spec.ts` 3/3. Backend
+untouched by this commit.
 
 ## Note on phase numbering
 
