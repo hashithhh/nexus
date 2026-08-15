@@ -43,9 +43,7 @@ The fields to read first are `precision_delta`, `mrr_delta`, and the
 
 ## Results
 
-**No production numbers have been collected yet.**
-
-Generating them requires real traffic: attribution capture enabled
+Generating these requires real traffic: attribution capture enabled
 (`ATTRIBUTION_ENABLED=true`, the default), enough completed turns to clear
 `RECALIBRATION_MIN_SAMPLES`, and at least one promoted weight set. Until a
 deployment has accumulated that, the endpoint correctly reports
@@ -56,7 +54,18 @@ a delta over 40 runs is an anecdote, not a result:
 
 | Date | Runs | Weights | precision@5 before → after | MRR before → after | Improved / regressed |
 |---|---|---|---|---|---|
-| _pending_ | | | | | |
+| 2026-08-15 | 20 | v3 | 0.6325 → 0.6425 | 0.975 → 0.975 | 1 improved / 0 regressed / 19 unchanged |
+
+**Read these numbers with two caveats.** The corpus was synthetic: ten
+AI-authored documents on RAG and retrieval topics, written for this benchmark
+rather than drawn from real user data. Retrieving from a corpus authored to be
+retrievable is closer to a best case than to production traffic, and the
+absolute scores should be read in that light. The sample is also small — 20
+evaluated runs, of which only one showed measurable improvement and 19 were
+unchanged. A `precision@5` gain of 0.01 with `mrr_delta` at exactly zero is a
+real signal that the loop functions end to end, not yet a strong one. Treat it
+as evidence the machinery works, and re-run against a real corpus at a larger
+sample before quoting it as a quality result.
 
 The behaviour of the harness itself *is* verified, on synthetic runs where the
 correct answer is known by construction — see

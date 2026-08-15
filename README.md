@@ -1,10 +1,30 @@
 # Multi-Agent AI Research Platform
 
-An enterprise-grade, autonomous multi-agent AI operating system for research,
-planning, reasoning, coding, retrieval, memory management, agent collaboration,
-evaluation, and long-horizon task execution.
+A multi-agent AI research platform whose answers are *verifiable*: after every
+answer, the system measures which retrieved chunks causally produced which
+claim — necessity and sufficiency, not merely which sources were cited. Those
+measurements are surfaced per claim in the UI and fed back into retrieval
+ranking, so the system learns from what actually supported its answers. Around
+that core it does the usual work of a research assistant: routing queries to
+specialist agents, hybrid retrieval over ingested documents, and long-term
+memory.
 
-> **Status:** Phase 1 (Foundation) — runnable. See [`docs/`](docs/) for the roadmap.
+> **Status:** deployed and running. Phases 1–6 shipped, including the causal
+> attribution and recalibration loop. See [`docs/ROADMAP.md`](docs/ROADMAP.md)
+> for what is and is not done, and
+> [`docs/PHASE6_BENCHMARK.md`](docs/PHASE6_BENCHMARK.md) for measured results.
+
+## Non-goals
+
+- **Not a general agent framework competitor** — the differentiator is
+  verifiability, not orchestration breadth. There is deliberately no plugin
+  ecosystem, no visual workflow builder, and no attempt to match the surface
+  area of LangChain or similar. Work that does not make answers more
+  checkable is out of scope.
+- **No hosted multi-tenant SaaS in v1.** Every table carries `workspace_id`
+  and membership is RBAC-guarded, but that is a scaffold for future work, not
+  a tenancy boundary anyone should rely on today. See
+  [Tenancy & security model](docs/ARCHITECTURE.md#tenancy--security-model).
 
 ---
 

@@ -6,6 +6,23 @@
 - **Composable**: agents, memory stores, and retrievers are pluggable.
 - **Enterprise-grade**: auth, RBAC, multi-tenancy, audit, and governance built-in.
 
+## Non-goals
+
+Stated here so that scope arguments have somewhere to land:
+
+- **Not a general agent framework competitor.** The differentiator is
+  verifiability, not orchestration breadth. This tree deliberately contains no
+  orchestration framework (see `app/agents/` — provider calls go out over
+  `httpx` directly), no plugin ecosystem, and no visual workflow builder.
+  Breadth of integrations is not a goal; a feature that does not make answers
+  more checkable does not earn its place.
+- **No hosted multi-tenant SaaS in v1.** Every relevant table carries
+  `workspace_id` and workspace membership is RBAC-guarded, but that is
+  scaffolding, not an isolation boundary — see
+  [Tenancy & security model](#tenancy--security-model) for what is and is not
+  enforced today. Running untrusted tenants against a single deployment is out
+  of scope for v1.
+
 ## System context
 
 ```
