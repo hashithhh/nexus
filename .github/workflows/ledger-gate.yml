@@ -1,0 +1,84 @@
+# Manual Nexus gate. Requires live services and a task-completion-only promoted suite.
+# The Ledger checkout contains the bridge; Nexus application code is not modified.
+name: Ledger regression gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      ledger_url:
+        description: Reachable Ledger API base URL
+        required: true
+        type: string
+      nexus_query_url:
+        description: Existing Nexus /api/v1/agents/query URL
+        required: true
+        type: string
+      ledger_ref:
+        description: Tested Ledger commit or ref (pin a commit for recorded measurements)
+        required: true
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LEDGER_URL: ${{ inputs.ledger_url }}
+      LEDGER_API_KEY: ${{ secrets.LEDGER_API_KEY }}
+      NEXUS_QUERY_URL: ${{ inputs.nexus_query_url }}
+      NEXUS_API_TOKEN: ${{ secrets.NEXUS_API_TOKEN }}
+      NEXUS_MODEL: ${{ vars.NEXUS_MODEL }}
+    steps:
+      - name: Check required configuration
+        env:
+          LEDGER_SOURCE_TOKEN: ${{ secrets.LEDGER_SOURCE_TOKEN }}
+        run: |
+          test -n "$LEDGER_API_KEY" || { echo "Missing LEDGER_API_KEY"; exit 2; }
+          test -n "$NEXUS_API_TOKEN" || { echo "Missing NEXUS_API_TOKEN"; exit 2; }
+          test -n "$LEDGER_SOURCE_TOKEN" || { echo "Missing private-repo LEDGER_SOURCE_TOKEN"; exit 2; }
+      - uses: actions/checkout@v7
+        with:
+          repository: hashithhh/ledger
+          ref: ${{ inputs.ledger_ref }}
+          token: ${{ secrets.LEDGER_SOURCE_TOKEN }}
+          path: ledger-source
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - name: Install Ledger and verify the supported suite
+        run: |
+          python -m pip install ./ledger-source
+          python - <<'PY'
+          import os
+          from ledger.client import LedgerClient
+          with LedgerClient(os.environ["LEDGER_URL"], os.environ["LEDGER_API_KEY"]) as client:
+              after, count = 0, 0
+              while True:
+                  page = client.request("GET", f"/v1/regressions?state=promoted&limit=500&after_id={after}")
+                  for case in page["items"]:
+                      if case["scorer"] != "task_completion":
+                          raise SystemExit("Nexus query bridge supports task_completion cases only; context/tool evidence is absent")
+                      count += 1
+                  next_id = page["next_after_id"]
+                  if next_id is None:
+                      break
+                  if next_id <= after:
+                      raise SystemExit("Invalid regression pagination")
+                  after = next_id
+              if count == 0:
+                  raise SystemExit("Promote real reviewed cases first; an empty suite is not dogfooding")
+              print(f"Ready: {count} promoted task-completion cases")
+          PY
+      - name: Run the Nexus regression gate
+        uses: ./ledger-source
+        with:
+          ledger-url: ${{ inputs.ledger_url }}
+          api-key: ${{ secrets.LEDGER_API_KEY }}
+          agent: ledger.adapters.nexus_agent:agent
+          label: nexus-manual-gate
+          timeout: "600"
