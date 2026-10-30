@@ -28,6 +28,36 @@ class ApiClientError extends Error {
   }
 }
 
+interface ApiErrorBody {
+  code?: string;
+  message?: string;
+  errors?: unknown;
+}
+
+/**
+ * Build a message worth showing the user out of an error body.
+ *
+ * A 422 arrives as `{code: "validation_error", message: "Request validation
+ * failed", errors: [{loc, msg}, ...]}`. The top-level message names neither
+ * the field nor the reason, so rendering it alone leaves the user guessing
+ * which input to change — fold the per-field messages in instead.
+ */
+function errorMessage(error: ApiErrorBody, fallback: string): string {
+  const entries = Array.isArray(error.errors) ? error.errors : [];
+  const parts = entries.flatMap((entry) => {
+    const { loc, msg } = (entry ?? {}) as { loc?: unknown; msg?: unknown };
+    if (typeof msg !== "string" || msg === "") return [];
+    // Pydantic prefixes messages raised by custom validators with "Value error, ".
+    const detail = msg.replace(/^Value error,\s*/, "");
+    const field = Array.isArray(loc)
+      ? loc.filter((part) => part !== "body").join(".")
+      : "";
+    return [field ? `${field}: ${detail}` : detail];
+  });
+
+  return parts.length > 0 ? parts.join("; ") : (error.message ?? fallback);
+}
+
 async function request<T>(
   method: HttpMethod,
   path: string,
@@ -66,7 +96,12 @@ async function request<T>(
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: { code: "unknown", message: res.statusText } }));
     const error = err?.error ?? { code: "unknown", message: res.statusText };
-    throw new ApiClientError(res.status, error.code, error, error.message);
+    throw new ApiClientError(
+      res.status,
+      error.code,
+      error,
+      errorMessage(error, res.statusText),
+    );
   }
 
   // 204 No Content
@@ -373,7 +408,12 @@ async function streamPost(
       .json()
       .catch(() => ({ error: { code: "unknown", message: res.statusText } }));
     const error = err?.error ?? { code: "unknown", message: res.statusText };
-    throw new ApiClientError(res.status, error.code, error, error.message);
+    throw new ApiClientError(
+      res.status,
+      error.code,
+      error,
+      errorMessage(error, res.statusText),
+    );
   }
 
   const reader = res.body.getReader();

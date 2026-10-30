@@ -91,19 +91,38 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
     )
 
 
+def _sanitize_validation_errors(exc: RequestValidationError) -> list[dict[str, Any]]:
+    """Reduce validation errors to what a client needs, minus the value.
+
+    ``exc.errors()`` carries the rejected ``input`` (and a ``ctx`` that often
+    repeats it), so a refused password would otherwise be echoed back in the
+    422 body and written to the logs in plaintext. Keep the location and the
+    message; drop everything that could carry the submitted value.
+    """
+    return [
+        {
+            "type": error.get("type"),
+            "loc": list(error.get("loc", ())),
+            "msg": error.get("msg"),
+        }
+        for error in exc.errors()
+    ]
+
+
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    errors = _sanitize_validation_errors(exc)
     logger.warning(
         "validation_error",
         path=str(request.url.path),
-        errors=exc.errors(),
+        errors=errors,
     )
     return _error_response(
-        status.HTTP_422_UNPROCESSABLE_ENTITY,
+        422,
         "validation_error",
         "Request validation failed",
-        errors=exc.errors(),
+        errors=errors,
     )
 
 

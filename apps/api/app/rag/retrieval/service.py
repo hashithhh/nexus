@@ -146,11 +146,19 @@ class RetrievalService:
         query: str,
         limit: int = 5,
         metadata_filter: dict | None = None,
+        owner_id: uuid.UUID | None = None,
     ) -> list[SearchResult]:
+        """Semantic search over ingested chunks, scoped to ``owner_id`` when given.
+
+        Without the scope this searched every user's documents: the endpoint
+        authenticated the caller and then ignored who they were.
+        """
         query_vector = await self.embedding_service.embed_query(query)
         if self.db.bind and self.db.bind.dialect.name == "postgresql":
-            return await self._search_postgres(query_vector, limit, metadata_filter)
-        return await self._search_python(query_vector, limit, metadata_filter)
+            return await self._search_postgres(
+                query_vector, limit, metadata_filter, owner_id=owner_id
+            )
+        return await self._search_python(query_vector, limit, metadata_filter, owner_id=owner_id)
 
     async def get_similar_chunks(
         self,
@@ -184,6 +192,7 @@ class RetrievalService:
         limit: int,
         metadata_filter: dict | None,
         exclude: uuid.UUID | None = None,
+        owner_id: uuid.UUID | None = None,
     ) -> list[SearchResult]:
         where = [
             "(CAST(:metadata_filter AS jsonb) IS NULL "
@@ -198,6 +207,9 @@ class RetrievalService:
         }
         if exclude is not None:
             where.append("c.id != :exclude_chunk_id")
+        if owner_id is not None:
+            where.append("d.owner_id = :owner_id")
+            params["owner_id"] = owner_id
         sql = text(
             f"""
             SELECT
@@ -234,12 +246,16 @@ class RetrievalService:
         limit: int,
         metadata_filter: dict | None,
         exclude: uuid.UUID | None = None,
+        owner_id: uuid.UUID | None = None,
     ) -> list[SearchResult]:
-        result = await self.db.execute(
+        stmt = (
             select(Embedding, Chunk, Document)
             .join(Chunk, Chunk.id == Embedding.chunk_id)
             .join(Document, Document.id == Chunk.document_id)
         )
+        if owner_id is not None:
+            stmt = stmt.where(Document.owner_id == owner_id)
+        result = await self.db.execute(stmt)
         scored: list[SearchResult] = []
         for embedding, chunk, document in result.all():
             if exclude is not None and chunk.id == exclude:

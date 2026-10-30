@@ -123,15 +123,16 @@ async def list_documents(
 @router.post("/search", response_model=DocumentSearchResponse)
 async def search_documents(
     payload: DocumentSearchRequest,
-    _current_user: User = CurrentUser,
+    current_user: User = CurrentUser,
     db: AsyncSession = Depends(get_db),
 ) -> DocumentSearchResponse:
-    """Search document chunks by semantic similarity with optional metadata filters."""
+    """Search the caller's document chunks by semantic similarity."""
     service = RetrievalService(db)
     results = await service.search_documents(
         query=payload.query,
         limit=payload.limit,
         metadata_filter=payload.metadata_filter,
+        owner_id=current_user.id,
     )
     return DocumentSearchResponse(
         query=payload.query,

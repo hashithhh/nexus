@@ -57,6 +57,8 @@ from app.rag.retrieval.reasoning import MultiDocumentReasoner
 from app.rag.retrieval.reranker import get_reranker
 
 _CHARS_PER_TOKEN = 4
+# Bullet prefix each quoted document chunk is rendered with.
+_DOCUMENT_LINE_PREFIX = "  - "
 
 logger = get_logger(__name__)
 
@@ -68,10 +70,23 @@ RetrievalRoute = Literal["documents", "memories", "both"]
 
 # Query mentions the user's uploaded material → answer from documents only;
 # injecting personal memories would contaminate a factual document lookup.
+#
+# Real users rarely say "document". They say "my resume", "the handbook", "the
+# slides", "according to the spec". Matching only the literal words for the
+# container ("pdf", "file", "document") sent most genuine document questions
+# down the "both" route, where neither the strict grounding rules nor the
+# citation requirement applied.
 _DOC_MARKERS = re.compile(
-    r"\b(pdf|resume|resumes|cv|document|documents|doc|docs|file|files|upload|"
-    r"uploaded|uploads|attachment|attachments|paper|papers|report|reports|"
-    r"knowledge\s*base)\b",
+    r"\b(pdf|pdfs|resume|resumes|cv|cvs|document|documents|doc|docs|file|files|"
+    r"upload|uploaded|uploads|attachment|attachments|attached|paper|papers|"
+    r"report|reports|handbook|manual|manuals|spec|specs|specification|"
+    r"contract|contracts|invoice|invoices|policy|policies|guide|guides|"
+    r"slide|slides|deck|transcript|transcripts|article|articles|"
+    r"notes|readme|whitepaper|datasheet)\b"
+    r"|\bknowledge\s*base\b"
+    r"|\baccording\s+to\s+the\b"
+    r"|\b(?:in|from|per)\s+the\s+(?:attached|uploaded|above)\b"
+    r"|\bwhat\s+does\s+it\s+say\b",
     re.IGNORECASE,
 )
 # Query is about the user themselves → answer from memory only.
@@ -257,34 +272,40 @@ class DocumentChunkRetriever:
         overfetch = max(top_k * 3, 15)
 
         if self._is_postgres:
-            vector_results = await self._search_postgres(query_vector, owner_id, overfetch)
-        else:
-            vector_results = await self._search_python(query_vector, owner_id, overfetch)
-
-        keyword_ranking = self._bm25_ranking(query, vector_results, owner_id)
-        if self._is_postgres:
+            pool = await self._search_postgres(query_vector, owner_id, overfetch)
             # Full-text search can surface chunks vector search missed entirely.
             extra = await self._keyword_postgres(query, owner_id, overfetch)
-            known = {r.source_id for r in vector_results}
-            fresh = [r for r in extra if r.source_id not in known]
-            vector_results = vector_results + fresh
-            keyword_ranking = self._bm25_ranking(query, vector_results, owner_id)
+            known = {r.source_id for r in pool}
+            pool = pool + [r for r in extra if r.source_id not in known]
+        else:
+            pool = await self._search_python(query_vector, owner_id, overfetch)
 
-        if not vector_results:
+        # The same passage uploaded twice is one piece of evidence, not two.
+        # Left in, duplicates consume top_k slots and the prompt's character
+        # budget that distinct content needs.
+        pool = _dedupe_by_content(pool)
+
+        if not pool:
             return []
 
-        # Topical terms only: matching on "is"/"to"/"you" is not evidence that
-        # a chunk is about the question.
-        query_tokens = _content_tokens(query)
+        keyword_ranking = self._bm25_ranking(query, pool, owner_id)
+
+        # Terms that could actually appear in an answering passage — no
+        # stopwords ("is"/"to"/"you"), and no words naming the corpus or the
+        # request itself. See :func:`_topic_tokens`.
+        query_tokens = _topic_tokens(query)
         fused = _rrf_merge(
-            vector_ranking=[r.source_id for r in vector_results],
+            vector_ranking=[r.source_id for r in pool],
             keyword_ranking=keyword_ranking,
         )
 
         settings = get_settings()
         candidates: list[UnifiedSearchResult] = []
+        # Absolute relevance per candidate, kept alongside so the final
+        # admission decision can use it instead of the blended score.
+        relevance_by_candidate: list[float] = []
         max_rrf = max(fused.values()) if fused else 1.0
-        for r in vector_results:
+        for r in pool:
             kw_score = _keyword_overlap(query_tokens, r.content) if query_tokens else 0.0
             vec_score = max(r.vector_score, 0.0)
             # Absolute relevance: how well this chunk matches *the query*,
@@ -299,6 +320,7 @@ class DocumentChunkRetriever:
             # statistic, so it says which candidate is best, never whether any
             # of them is good.
             rrf_norm = fused.get(r.source_id, 0.0) / max_rrf if max_rrf else 0.0
+            relevance_by_candidate.append(relevance)
             candidates.append(
                 UnifiedSearchResult(
                     source=r.source,
@@ -327,7 +349,7 @@ class DocumentChunkRetriever:
         # Phase 6: recalibrate from measured outcomes when weights exist.
         # Returns None when disabled or untrained, leaving ranking unchanged.
         recalibrator = await RecalibratingRanker.load(self.db)
-        final: list[UnifiedSearchResult] = []
+        final: list[tuple[float, UnifiedSearchResult]] = []
         for position, (c, rr) in enumerate(zip(candidates, rerank_scores, strict=False)):
             # Weighted toward the absolute score: the reranker's output is
             # normalised by the best candidate, so on its own it would restore
@@ -343,22 +365,30 @@ class DocumentChunkRetriever:
                     document_id=(c.metadata or {}).get("document_id"),
                 )
             final.append(
-                UnifiedSearchResult(
-                    source=c.source,
-                    content=c.content,
-                    vector_score=c.vector_score,
-                    keyword_score=c.keyword_score,
-                    hybrid_score=blended,
-                    metadata=c.metadata,
-                    source_id=c.source_id,
-                    document_title=c.document_title,
+                (
+                    relevance_by_candidate[position],
+                    UnifiedSearchResult(
+                        source=c.source,
+                        content=c.content,
+                        vector_score=c.vector_score,
+                        keyword_score=c.keyword_score,
+                        hybrid_score=blended,
+                        metadata=c.metadata,
+                        source_id=c.source_id,
+                        document_title=c.document_title,
+                    ),
                 )
             )
-        final.sort(key=lambda r: r.hybrid_score, reverse=True)
-        # Re-apply the floor after blending. Reranking and recalibration can
-        # both pull a score down, and a chunk that no longer clears the bar
-        # should not be handed to the model just because it did before.
-        return [r for r in final if r.hybrid_score >= settings.rag_min_relevance][:top_k]
+        final.sort(key=lambda pair: pair[1].hybrid_score, reverse=True)
+        # Admission stays on absolute relevance; only the *ordering* uses the
+        # blended score. Re-applying the floor to `blended` compared two
+        # different scales: `blended` mixes in RRF and reranker terms that are
+        # rank statistics normalised across the candidate set, so a chunk that
+        # genuinely matched the query could be dropped for the unrelated reason
+        # that it placed mid-pack among its peers.
+        return [result for relevance, result in final if relevance >= settings.rag_min_relevance][
+            :top_k
+        ]
 
     def _bm25_ranking(
         self,
@@ -399,9 +429,26 @@ class DocumentChunkRetriever:
         owner_id: uuid.UUID | None,
         limit: int,
     ) -> list[UnifiedSearchResult]:
-        """Postgres full-text candidates that vector search may have missed."""
+        """Postgres full-text candidates that vector search may have missed.
+
+        The query is turned into an **OR** of its topical terms. ``plainto_tsquery``
+        (and ``websearch_to_tsquery``) AND every term together, so a chunk had to
+        contain *all* of them to match at all: "What programming languages does the
+        resume list?" compiled to ``'program' & 'languag' & 'resum' & 'list'`` and
+        matched nothing in a corpus whose skills section reads "Languages: Python,
+        Kotlin, TypeScript, C++". That made the keyword half of hybrid search dead
+        weight for every multi-word question. OR is the correct semantics here
+        anyway — this arm proposes candidates, and ``ts_rank_cd`` plus the
+        relevance floor downstream decide which survive.
+        """
+        terms = sorted(_topic_tokens(query))
+        if not terms:
+            return []
         where = ["d.owner_id IS NOT NULL"]
-        params: dict[str, Any] = {"query": query, "limit": limit}
+        # Terms are lowercased ``[a-z0-9]+`` tokens by construction, so they
+        # carry no tsquery operators; they are still bound as a parameter
+        # rather than interpolated.
+        params: dict[str, Any] = {"tsquery": " | ".join(terms), "limit": limit}
         if owner_id is not None:
             where.append("d.owner_id = :owner_id")
             params["owner_id"] = owner_id
@@ -416,12 +463,12 @@ class DocumentChunkRetriever:
                 c.chunk_metadata AS chunk_metadata,
                 ts_rank_cd(
                     to_tsvector('english', c.text),
-                    plainto_tsquery('english', :query)
+                    to_tsquery('english', :tsquery)
                 ) AS score
             FROM chunks c
             JOIN documents d ON d.id = c.document_id
             WHERE {" AND ".join(where)}
-              AND to_tsvector('english', c.text) @@ plainto_tsquery('english', :query)
+              AND to_tsvector('english', c.text) @@ to_tsquery('english', :tsquery)
             ORDER BY score DESC
             LIMIT :limit
             """
@@ -451,10 +498,18 @@ class DocumentChunkRetriever:
         owner_id: uuid.UUID | None,
         limit: int,
     ) -> list[UnifiedSearchResult]:
-        where = ["d.owner_id IS NOT NULL"]
+        # Only vectors produced by the *active* model are comparable to this
+        # query vector. Without this filter, switching EMBEDDING_PROVIDER (or
+        # adding an OPENAI_API_KEY, which flips `auto` from hashing to OpenAI)
+        # silently scores new query vectors against stale ones from the old
+        # model — the failure CLAUDE.md calls "stale vectors are silently
+        # wrong". Scoped this way the mismatch surfaces as no results plus the
+        # warning below, which names the fix.
+        where = ["d.owner_id IS NOT NULL", "e.model = :embedding_model"]
         params: dict[str, Any] = {
             "query_vector": json.dumps(query_vector, separators=(",", ":")),
             "limit": limit,
+            "embedding_model": self.embedding_service.model,
         }
         if owner_id is not None:
             where.append("d.owner_id = :owner_id")
@@ -479,6 +534,8 @@ class DocumentChunkRetriever:
             """
         )
         rows = (await self.db.execute(sql, params)).mappings().all()
+        if not rows:
+            await self._warn_on_stale_embedding_model()
         return [
             UnifiedSearchResult(
                 source="document",
@@ -496,6 +553,33 @@ class DocumentChunkRetriever:
             )
             for row in rows
         ]
+
+    async def _warn_on_stale_embedding_model(self) -> None:
+        """Say so when the corpus is embedded with a model we are not using.
+
+        The vector arm returning nothing is indistinguishable from an empty
+        corpus at the call site, and the two need very different responses.
+        """
+        rows = (
+            (
+                await self.db.execute(
+                    text("SELECT model, count(*) AS n FROM embeddings GROUP BY model")
+                )
+            )
+            .mappings()
+            .all()
+        )
+        stale = {
+            row["model"]: row["n"] for row in rows if row["model"] != self.embedding_service.model
+        }
+        if stale:
+            logger.warning(
+                "embedding_model_mismatch",
+                active_model=self.embedding_service.model,
+                stored_models=stale,
+                effect="vector search skipped these rows; keyword search still applies",
+                fix="run: python scripts/reindex_embeddings.py",
+            )
 
     async def _search_python(
         self,
@@ -597,10 +681,12 @@ class CrossSourceContextFusion:
         Returns the fused block (empty string if nothing fits the budget).
         """
         parts: list[str] = []
-        memory_budget_chars = int(self.token_budget * self._BUDGET_MEMORY_SHARE * _CHARS_PER_TOKEN)
-        doc_budget_chars = int(
-            self.token_budget * (1 - self._BUDGET_MEMORY_SHARE) * _CHARS_PER_TOKEN
-        )
+        total_budget_chars = self.token_budget * _CHARS_PER_TOKEN
+        # With no memories there is nothing to spend the memory share on.
+        # Document-scoped queries retrieve none by design, so holding back 60%
+        # of the budget for them threw away most of the room the evidence needed.
+        memory_budget_chars = int(total_budget_chars * self._BUDGET_MEMORY_SHARE) if memories else 0
+        doc_budget_chars = total_budget_chars - memory_budget_chars
 
         # Ordering mirrors the retrieval hierarchy: the user's own long-term
         # memory first, then shared team memory, then documents. Team memory
@@ -681,17 +767,38 @@ class CrossSourceContextFusion:
         sections: dict[str, list[str]] = {}
         used = len(self._HEADER_DOCUMENTS) + 1
 
+        # Chunks arrive best-first, so spending the budget greedily from the
+        # top is the right priority order.
         for chunk in chunks:
             filename = chunk.document_title or "document"
             section = self._DOCUMENTS_SECTION.format(filename=filename)
-            line = f"  - {chunk.content.strip()[:200]}"
             if section not in sections:
                 sections[section] = []
-            cost = len(line) + 1 + (len(section) + 1 if not sections[section] else 0)
-            if used + cost > budget_chars:
+            # "  - " prefix plus the trailing newline, and the section heading
+            # when this is the first chunk quoted from that file.
+            overhead = len(_DOCUMENT_LINE_PREFIX) + 1
+            if not sections[section]:
+                overhead += len(section) + 1
+            room = budget_chars - used - overhead
+            if room <= 0:
                 break
-            sections[section].append(line)
-            used += cost
+
+            # No fixed per-chunk cap. Chunks are ~1000 characters and slicing
+            # every one to 200 cut off the answer far more often than not, and
+            # cut mid-word ("Computer Science Engineering s"). What remains of
+            # the budget is the only bound, and a chunk too big for it is
+            # trimmed at a word boundary rather than dropped — a prefix of the
+            # best-matching evidence beats no evidence at all.
+            body = chunk.content.strip()
+            if len(body) > room:
+                body = _truncate_at_word_boundary(body, room)
+            if not body:
+                break
+
+            sections[section].append(f"{_DOCUMENT_LINE_PREFIX}{body}")
+            used += len(body) + overhead
+            if used >= budget_chars:
+                break
 
         parts: list[str] = [self._HEADER_DOCUMENTS]
         for title, lines in sections.items():
@@ -889,6 +996,11 @@ _HYGIENE_RULES = (
     "- Write only the final answer, in a natural tone."
 )
 
+_CITATION_RULE = (
+    "When any part of your answer comes from the uploaded document text above, "
+    'cite it at the end as "Source: <filename>" (one line per document used).'
+)
+
 _GROUNDING_RULES = (
     "Grounding rules (mandatory):\n"
     "- Answer ONLY with information present in the context above.\n"
@@ -938,12 +1050,19 @@ def build_grounded_prompt(user_query: str, context: str, route: RetrievalRoute =
     if route == "documents":
         rules.insert(0, _GROUNDING_RULES)
     else:
-        rules.insert(
-            0,
+        lead = (
             "Use the context above only when it is relevant to the request. "
             "Do not state anything about the user's documents that is not in "
-            "the context.",
+            "the context."
         )
+        # Routing is keyword-based, so plenty of genuine document questions
+        # ("which university did the candidate attend?") land on "both". They
+        # still get document text in the context — and previously nothing told
+        # the model to attribute it, which is why answers came back sourceless.
+        # Citation follows the evidence, not the router's guess.
+        if CrossSourceContextFusion._HEADER_DOCUMENTS in context:
+            lead = f"{lead}\n{_CITATION_RULE}"
+        rules.insert(0, lead)
     rules_text = "\n\n".join(rules)
     return f"{context}\n\n{rules_text}\n\nCurrent User Query:\n{user_query}"
 
@@ -1083,6 +1202,82 @@ _STOPWORDS = frozenset(
 )
 
 
+# Words that name the *container* the answer lives in rather than the subject
+# being asked about, plus the generic verbs a question is phrased with. Both
+# are topical by the stopword test — "resume" and "list" are not filler — but
+# neither can ever appear in the passage that answers the question, so counting
+# them in the denominator only dilutes real matches.
+#
+# Measured: "What programming languages does the resume list?" scored 1/4 =
+# 0.25 against the chunk reading "Languages: Python, Kotlin, TypeScript, C++",
+# landing just under the 0.28 floor. Scoring on {programming, languages}
+# instead gives 0.5 and the right chunk is retrieved.
+_RETRIEVAL_META_TERMS = frozenset(
+    [
+        "attachment",
+        "attachments",
+        "attached",
+        "cv",
+        "cvs",
+        "doc",
+        "docs",
+        "document",
+        "documents",
+        "file",
+        "files",
+        "pdf",
+        "pdfs",
+        "resume",
+        "resumes",
+        "upload",
+        "uploaded",
+        "uploads",
+    ]
+)
+
+_ASK_VERBS = frozenset(
+    [
+        "according",
+        "contain",
+        "containing",
+        "contains",
+        "describe",
+        "described",
+        "describes",
+        "explain",
+        "find",
+        "give",
+        "include",
+        "includes",
+        "including",
+        "list",
+        "listed",
+        "lists",
+        "mention",
+        "mentioned",
+        "mentions",
+        "provide",
+        "said",
+        "say",
+        "says",
+        "search",
+        "show",
+        "summarise",
+        "summarised",
+        "summarize",
+        "summarized",
+        "summarizes",
+        "tell",
+        "tells",
+        "told",
+    ]
+)
+
+# Below this length a prefix match is more likely to be a coincidence than a
+# recovered word boundary, so exact matching applies.
+_PREFIX_MATCH_MIN_LEN = 5
+
+
 def _tokenize(text: str) -> set[str]:
     """All word tokens, stopwords included. Used where raw terms matter."""
     return set(re.findall(r"[a-z0-9]+", text.lower()))
@@ -1097,6 +1292,20 @@ def _content_tokens(text: str) -> set[str]:
     return {t for t in _tokenize(text) if t not in _STOPWORDS and not t.isdigit() and len(t) > 1}
 
 
+def _topic_tokens(query: str) -> set[str]:
+    """Query tokens that could plausibly appear in the answering passage.
+
+    :func:`_content_tokens` minus the words naming the corpus ("resume",
+    "pdf") and the words phrasing the request ("list", "summarize"). Falls
+    back to the full topical set when stripping would leave nothing — a query
+    like "summarize my resume" is *entirely* container and instruction, and an
+    empty token set would silently disable the keyword signal for it.
+    """
+    tokens = _content_tokens(query)
+    focused = {t for t in tokens if t not in _RETRIEVAL_META_TERMS and t not in _ASK_VERBS}
+    return focused or tokens
+
+
 def _keyword_overlap(query_tokens: set[str], content: str) -> float:
     """Share of the query's *topical* terms that appear in the content.
 
@@ -1104,13 +1313,60 @@ def _keyword_overlap(query_tokens: set[str], content: str) -> float:
     query is not penalised for the document being long. Returns 0.0 when the
     query is all stopwords — an honest answer, since such a query expresses no
     topic to match on.
+
+    A query term also counts when a content term *starts* with it. PDF text
+    extraction routinely welds a heading to the value that follows it — the
+    corpus here contains a literal "LanguagesC, C++, Python", where the token
+    is "languagesc" — and an exact-match-only test scores that chunk zero for
+    the very word it is built around.
     """
     if not query_tokens:
         return 0.0
     content_terms = _content_tokens(content)
     if not content_terms:
         return 0.0
-    return len(query_tokens & content_terms) / len(query_tokens)
+    matched = 0
+    for term in query_tokens:
+        if term in content_terms or (
+            len(term) >= _PREFIX_MATCH_MIN_LEN
+            and any(other.startswith(term) for other in content_terms)
+        ):
+            matched += 1
+    return matched / len(query_tokens)
+
+
+def _truncate_at_word_boundary(text: str, limit: int) -> str:
+    """Trim ``text`` to at most ``limit`` characters without splitting a word.
+
+    Falls back to a hard slice when the first word alone exceeds the limit —
+    a partial token still beats an empty context block.
+    """
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    clipped = text[:limit]
+    boundary = clipped.rfind(" ")
+    return clipped[:boundary].rstrip() if boundary > 0 else clipped
+
+
+def _dedupe_by_content(results: list[UnifiedSearchResult]) -> list[UnifiedSearchResult]:
+    """Drop repeats of identical chunk text, keeping the first (best-ranked).
+
+    Re-uploading the same file writes a second set of chunks with identical
+    text under new ids, so nothing upstream treats them as duplicates. They
+    then occupy several of the few top-k slots and a large share of the
+    prompt's character budget while adding no evidence.
+    """
+    seen: set[str] = set()
+    unique: list[UnifiedSearchResult] = []
+    for result in results:
+        fingerprint = " ".join(result.content.split())
+        if fingerprint in seen:
+            continue
+        seen.add(fingerprint)
+        unique.append(result)
+    return unique
 
 
 def _rrf_merge(
