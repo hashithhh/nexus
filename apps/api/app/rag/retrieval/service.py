@@ -19,6 +19,13 @@ from app.models.rag import Chunk, Document, Embedding
 from app.rag.chunking.recursive import RecursiveTextChunker
 from app.rag.embeddings.service import EmbeddingService
 from app.rag.ingestion.extractors import DocumentTextExtractor
+from app.rag.vector_backend import (
+    LodestoneClient,
+    default_client,
+    lodestone_enabled,
+    lodestone_search,
+    vector_key,
+)
 
 
 @dataclass(frozen=True)
@@ -40,9 +47,12 @@ class RetrievalService:
         embedding_service: EmbeddingService | None = None,
         extractor: DocumentTextExtractor | None = None,
         chunker: RecursiveTextChunker | None = None,
+        lodestone: LodestoneClient | None = None,
     ) -> None:
         settings = get_settings()
         self.db = db
+        # Set only when VECTOR_BACKEND=lodestone (or a test passes one in).
+        self.lodestone = lodestone or (default_client() if lodestone_enabled() else None)
         self.embedding_service = embedding_service or EmbeddingService()
         self.extractor = extractor or DocumentTextExtractor()
         self.chunker = chunker or RecursiveTextChunker(
@@ -98,9 +108,17 @@ class RetrievalService:
                         model=self.embedding_service.model,
                         dimension=self.embedding_service.dimension,
                         embedding=vector,
+                        vector_key=vector_key(chunk.id),
                     )
                 )
         await self.db.flush()
+        if self.lodestone is not None:
+            # After the rows are flushed, before the caller commits: a failed
+            # write raises and the transaction rolls back. A crash after these
+            # writes but before the commit leaves orphans in Lodestone, which
+            # search ignores (no matching row).
+            for chunk, vector in zip(document.chunks, vectors, strict=True):
+                await self.lodestone.upsert(vector_key(chunk.id), vector)
         return document
 
     async def _insert_pgvector_embeddings(
@@ -108,8 +126,8 @@ class RetrievalService:
     ) -> None:
         sql = text(
             """
-            INSERT INTO embeddings (id, chunk_id, model, dimension, embedding)
-            VALUES (:id, :chunk_id, :model, :dimension, CAST(:embedding AS vector))
+            INSERT INTO embeddings (id, chunk_id, model, dimension, embedding, vector_key)
+            VALUES (:id, :chunk_id, :model, :dimension, CAST(:embedding AS vector), :vector_key)
             """
         )
         for chunk, vector in zip(chunks, vectors, strict=True):
@@ -121,6 +139,7 @@ class RetrievalService:
                     "model": self.embedding_service.model,
                     "dimension": self.embedding_service.dimension,
                     "embedding": json.dumps(vector, separators=(",", ":")),
+                    "vector_key": vector_key(chunk.id),
                 },
             )
 
@@ -136,9 +155,24 @@ class RetrievalService:
         return document
 
     async def delete_document(self, document_id: uuid.UUID) -> None:
+        keys: list[int] = []
+        if self.lodestone is not None:
+            rows = await self.db.execute(
+                select(Embedding.vector_key)
+                .join(Chunk, Chunk.id == Embedding.chunk_id)
+                .where(Chunk.document_id == document_id, Embedding.vector_key.is_not(None))
+            )
+            keys = [key for (key,) in rows.all() if key is not None]
         result = await self.db.execute(delete(Document).where(Document.id == document_id))
         if result.rowcount == 0:
             raise NotFoundError("Document not found", document_id=str(document_id))
+        # If the caller's transaction later rolls back, these chunks are gone
+        # from Lodestone but still in Postgres: unsearchable until
+        # scripts/sync_lodestone.py. Deleting after the commit would instead
+        # risk orphans, which are harmless; the service does not own the
+        # commit, so this is the order available here.
+        for key in keys:
+            await self.lodestone.delete(key)  # type: ignore[union-attr]
 
     async def search_documents(
         self,
@@ -154,6 +188,10 @@ class RetrievalService:
         authenticated the caller and then ignored who they were.
         """
         query_vector = await self.embedding_service.embed_query(query)
+        if self.lodestone is not None:
+            return await self._search_lodestone(
+                query_vector, limit, metadata_filter, owner_id=owner_id
+            )
         if self.db.bind and self.db.bind.dialect.name == "postgresql":
             return await self._search_postgres(
                 query_vector, limit, metadata_filter, owner_id=owner_id
@@ -182,6 +220,8 @@ class RetrievalService:
         metadata_filter: dict | None,
         exclude: uuid.UUID | None = None,
     ) -> list[SearchResult]:
+        if self.lodestone is not None:
+            return await self._search_lodestone(query_vector, limit, metadata_filter, exclude)
         if self.db.bind and self.db.bind.dialect.name == "postgresql":
             return await self._search_postgres(query_vector, limit, metadata_filter, exclude)
         return await self._search_python(query_vector, limit, metadata_filter, exclude)
@@ -274,6 +314,48 @@ class RetrievalService:
                 )
             )
         return sorted(scored, key=lambda item: item.score, reverse=True)[:limit]
+
+    async def _search_lodestone(
+        self,
+        query_vector: list[float],
+        limit: int,
+        metadata_filter: dict[str, Any] | None,
+        exclude: uuid.UUID | None = None,
+        owner_id: uuid.UUID | None = None,
+    ) -> list[SearchResult]:
+        """Same filters as the pgvector path, applied after Lodestone's search.
+
+        Metadata is matched like ``_search_python`` (doc then chunk metadata
+        merged, equality per key). pgvector's ``@>`` also accepts a filter that
+        only the document or only the chunk contains, so for filters naming
+        keys present in both the two can differ.
+        """
+
+        def accept(embedding: Embedding, chunk: Chunk, document: Document) -> bool:
+            if exclude is not None and chunk.id == exclude:
+                return False
+            if owner_id is not None and document.owner_id != owner_id:
+                return False
+            if metadata_filter:
+                merged = {**(document.doc_metadata or {}), **(chunk.chunk_metadata or {})}
+                return self._matches_metadata(merged, metadata_filter)
+            return True
+
+        assert self.lodestone is not None
+        found = await lodestone_search(
+            self.db, self.lodestone, query_vector, limit=limit, accept=accept
+        )
+        return [
+            SearchResult(
+                document_id=c.document.id,
+                chunk_id=c.chunk.id,
+                filename=c.document.filename,
+                text=c.chunk.text,
+                score=c.score,
+                metadata={**(c.document.doc_metadata or {}), **(c.chunk.chunk_metadata or {})},
+            )
+            for c in found
+        ]
 
     def _matches_metadata(self, metadata: dict, metadata_filter: dict) -> bool:
         return all(metadata.get(key) == value for key, value in metadata_filter.items())

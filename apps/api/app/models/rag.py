@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.types import JSON
@@ -65,6 +65,12 @@ class Embedding(Base, TimestampMixin):
     model: Mapped[str] = mapped_column(String(255), nullable=False)
     dimension: Mapped[int] = mapped_column(Integer, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(VectorJSON(), nullable=False)
+    # The id this vector has in Lodestone (vector_backend="lodestone"): 63 bits
+    # derived from chunk_id, see rag/vector_backend.py::vector_key. Null for
+    # rows written before migration 0013 until scripts/sync_lodestone.py runs.
+    vector_key: Mapped[int | None] = mapped_column(
+        BigInteger, nullable=True, unique=True, index=True
+    )
 
     chunk: Mapped[Chunk] = relationship(back_populates="embedding")
 

@@ -91,6 +91,19 @@ class Settings(BaseSettings):
     # AND a full reindex.
     embedding_dimension: int = 384
     embedding_cache_size: int = 2048
+    # Where document-chunk vectors are searched. "pgvector" (default) keeps
+    # everything in Postgres. "lodestone" also writes each chunk vector to a
+    # lodestone_server and searches there; Postgres stays the system of record
+    # and every hit is re-checked against it (see rag/vector_backend.py).
+    vector_backend: Literal["pgvector", "lodestone"] = "pgvector"
+    lodestone_url: str = "http://127.0.0.1:7070"
+    lodestone_ef: int = 64
+    # Lodestone cannot filter, so it is asked for limit * overfetch hits and the
+    # owner/metadata/model filters run afterwards; the ask grows 4x until it
+    # has enough survivors or reaches lodestone_max_k (the server's k cap).
+    lodestone_overfetch: int = 4
+    lodestone_max_k: int = 4096
+    lodestone_timeout_seconds: float = 5.0
     rag_chunk_size: int = 1000
     # ~125 tokens at 4 chars/token — enough to keep list items and sentences
     # coherent across chunk boundaries.
