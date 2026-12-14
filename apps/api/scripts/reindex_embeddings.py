@@ -7,7 +7,8 @@ distance between a hash vector and an OpenAI vector is noise. Retrieval keeps
 working and keeps returning the wrong chunks.
 
 This script finds rows whose recorded model differs from the active one and
-re-embeds them from their source text.
+re-embeds them from their source text. With VECTOR_BACKEND=lodestone, run
+scripts/sync_lodestone.py afterwards: this script rewrites Postgres only.
 
 Usage (from apps/api, with the venv active)::
 

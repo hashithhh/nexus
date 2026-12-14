@@ -55,6 +55,12 @@ from app.rag.retrieval.context_compressor import ContextCompressor
 from app.rag.retrieval.query_rewriter import QueryRewriter
 from app.rag.retrieval.reasoning import MultiDocumentReasoner
 from app.rag.retrieval.reranker import get_reranker
+from app.rag.vector_backend import (
+    LodestoneClient,
+    default_client,
+    lodestone_enabled,
+    lodestone_search,
+)
 
 _CHARS_PER_TOKEN = 4
 # Bullet prefix each quoted document chunk is rendered with.
@@ -239,9 +245,12 @@ class DocumentChunkRetriever:
         *,
         vector_weight: float | None = None,
         keyword_weight: float | None = None,
+        lodestone: LodestoneClient | None = None,
     ) -> None:
         self.db = db
         self.embedding_service = embedding_service or EmbeddingService()
+        # Set only when VECTOR_BACKEND=lodestone (or a test passes one in).
+        self.lodestone = lodestone or (default_client() if lodestone_enabled() else None)
         total = (vector_weight or 0.0) + (keyword_weight or 0.0)
         if total == 0.0:
             vector_weight = 0.7
@@ -271,7 +280,13 @@ class DocumentChunkRetriever:
         query_vector = await self.embedding_service.embed_query(query)
         overfetch = max(top_k * 3, 15)
 
-        if self._is_postgres:
+        if self.lodestone is not None:
+            pool = await self._search_lodestone(query_vector, owner_id, overfetch)
+            if self._is_postgres:
+                extra = await self._keyword_postgres(query, owner_id, overfetch)
+                known = {r.source_id for r in pool}
+                pool = pool + [r for r in extra if r.source_id not in known]
+        elif self._is_postgres:
             pool = await self._search_postgres(query_vector, owner_id, overfetch)
             # Full-text search can surface chunks vector search missed entirely.
             extra = await self._keyword_postgres(query, owner_id, overfetch)
@@ -552,6 +567,44 @@ class DocumentChunkRetriever:
                 document_title=row["filename"],
             )
             for row in rows
+        ]
+
+    async def _search_lodestone(
+        self,
+        query_vector: list[float],
+        owner_id: uuid.UUID | None,
+        limit: int,
+    ) -> list[UnifiedSearchResult]:
+        """The vector arm via Lodestone, with ``_search_postgres``'s filters."""
+        model = self.embedding_service.model
+
+        def accept(embedding: Embedding, chunk: Chunk, document: Document) -> bool:
+            if document.owner_id is None or embedding.model != model:
+                return False
+            return owner_id is None or document.owner_id == owner_id
+
+        assert self.lodestone is not None
+        found = await lodestone_search(
+            self.db, self.lodestone, query_vector, limit=limit, accept=accept
+        )
+        if not found:
+            await self._warn_on_stale_embedding_model()
+        return [
+            UnifiedSearchResult(
+                source="document",
+                content=c.chunk.text,
+                vector_score=c.score,
+                keyword_score=0.0,
+                hybrid_score=c.score,
+                metadata={
+                    **(c.document.doc_metadata or {}),
+                    **(c.chunk.chunk_metadata or {}),
+                    "document_id": str(c.document.id),
+                },
+                source_id=c.chunk.id,
+                document_title=c.document.filename,
+            )
+            for c in found
         ]
 
     async def _warn_on_stale_embedding_model(self) -> None:
