@@ -6,7 +6,7 @@ import json
 import sys
 from pathlib import Path
 
-RECORDED = Path(__file__).resolve().parents[3] / "docs/evidence/quality/heldout-after.json"
+RECORDED = Path(__file__).resolve().parents[3] / "docs/evidence/quality/heldout2-entailment.json"
 baseline = json.loads(RECORDED.read_text())
 observed = json.loads(Path(sys.argv[1]).read_text())
 for field in ("heldout_sha256", "claim_check", "embedder", "context_token_budget"):

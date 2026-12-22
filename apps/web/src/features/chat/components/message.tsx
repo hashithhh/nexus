@@ -21,7 +21,7 @@ import { SourceCards } from "@/features/chat/components/sources";
 import { ToolCardList } from "@/features/chat/components/tool-card";
 import type { SourceRef } from "@/lib/api-client";
 import type { StoredMessage } from "@/lib/sessions";
-import { cn } from "@/lib/utils";
+import { cn, modelLabel } from "@/lib/utils";
 
 function useCopy(text: string) {
   const [copied, setCopied] = useState(false);
@@ -65,6 +65,7 @@ function MessageImpl({
   const claims = attribution?.claims ?? [];
   const flagged = attribution?.unsupported_claim_count ?? 0;
   const contradicted = attribution?.contradicted_claim_count ?? 0;
+  const namedModel = modelLabel(message.modelUsed);
 
   if (message.role === "user") {
     return (
@@ -83,11 +84,11 @@ function MessageImpl({
       <div className="flex gap-3">
         <NexusMark className="mt-1 h-6 w-6" gradientId={`nx-msg-${message.id}`} />
         <div className="min-w-0 flex-1">
-          {(message.modelUsed || message.flagged || message.interrupted) && (
+          {(namedModel || message.flagged || message.interrupted) && (
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
-              {message.modelUsed && (
+              {namedModel && (
                 <span className="font-mono text-[11px] text-subtle">
-                  {message.modelUsed}
+                  {namedModel}
                 </span>
               )}
               {message.interrupted && <Badge variant="warning">Stopped</Badge>}

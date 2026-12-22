@@ -82,7 +82,8 @@ to passing all 12, with every true sentence still accepted.
 
 The live run used Qwen3 4B Q4_K_M on Ollama through the gateway, temperature 0,
 median 1.5 s per answer. It was re-recorded on 2026-12-21 after the golden set
-gained a leading-decimal number swap; every metric matched the 2026-12-19 run. The offline stand-in refuses only when no
+gained a leading-decimal number swap; every metric matched the 2026-12-19 run.
+It predates the current answer rules. [Newer live runs](#follow-up-questions) use them. The offline stand-in refuses only when no
 sentence shares two terms with the question, so its 2/5 measures the stand-in,
 not Nexus. One off-topic claim ("The Basalt warehouse replaced its forklift
 fleet with electric vehicles") still scores just above the 0.35 support
@@ -102,60 +103,72 @@ python -m evals.quality_gate --live --gateway-url http://127.0.0.1:8080 --verbos
 
 ## Claim checks
 
-[Decision](adr/0008-entailment-claim-check.md) · [Held-out claims](../apps/api/evals/heldout.json) · [Before](evidence/quality/heldout-before.json) · [After](evidence/quality/heldout-after.json) · SciFact [before](evidence/quality/scifact-claims-lexical.json) and [after](evidence/quality/scifact-claims-entailment.json)
+[Decision](adr/0008-entailment-claim-check.md) · [Held-out claims](../apps/api/evals/heldout2.json) · [Before](evidence/quality/heldout2-lexical.json) · [After](evidence/quality/heldout2-entailment.json) · SciFact [before](evidence/quality/scifact-claims-lexical.json) and [after](evidence/quality/scifact-claims-entailment.json)
 
-The first checker compared words and embeddings. On 40 fixed claims it accepted
-29 of 30 false ones with hash embeddings and all 30 with MiniLM. It could not
-see a negation or a swapped name. A small entailment model now gives the
-verdict. It was tested twice on claims that played no part in choosing it.
+The first checker compared words and embeddings, so it could not see a negation
+or a swapped name. A small entailment model now gives the verdict.
 
-**Held-out set.** 100 claims about six invented documents of about 250 words,
-two of which disagree. 40 claims are true and 60 are false. The set was
-committed before any checker scored it, and the final rules ran on it once.
-Each claim is checked against the passages that its question retrieved.
+**Held-out set.** 80 claims about five invented documents, two of which cover
+the same subject in different years. 40 claims are true and 40 are false. The
+set was committed before the checker ran on it. Each claim is checked against
+the passages that its question retrieved.
 
 | | Words and embeddings | Entailment model |
 | --- | ---: | ---: |
-| False claims flagged | 14/60 | **57/60** |
-| True claims accepted | **33/40** | 26/40 |
-| Accepted claims that are true | 33/79 | **26/29** |
+| False claims flagged | 9/40 | **37/40** |
+| True claims accepted | **37/40** | 34/40 |
+| Accepted claims that are true | 37/68 | **34/37** |
 
 | Kind of claim | Total | Flagged before | Flagged after |
 | --- | ---: | ---: | ---: |
-| Negation | 16 | 3 | 14 |
-| Swapped name | 13 | 0 | 13 |
-| Swapped roles | 8 | 0 | 7 |
-| Changed number | 5 | 5 | 5 |
-| Changed quantity word | 3 | 0 | 3 |
-| Not in the document | 15 | 6 | 15 |
-| True, close to the text | 20 | 0 | 2 |
-| True, reworded | 20 | 7 | 12 |
+| Negation | 9 | 0 | 6 |
+| Swapped roles | 8 | 0 | 8 |
+| Changed number | 6 | 5 | 6 |
+| Swapped name | 6 | 0 | 6 |
+| Not in the document | 5 | 3 | 5 |
+| Changed quantity word | 4 | 0 | 4 |
+| Right fact, wrong document | 2 | 1 | 2 |
+| True, names its document | 20 | 0 | 0 |
+| True, reworded | 20 | 3 | 6 |
 
-The three false claims it accepted are "Average sleep did not rise in the light
-therapy group", "Short holiday lets are allowed" and two scrap rates given to
-the wrong production lines.
+The three false claims it accepted are "The algae reached the intake in August
+2023", "The gallery pays a fee for the loan" and "Visitors may take photographs
+of the painting". Each one drops a "not" or "no" from the source.
+
+The set ran twice. In the [first run](evidence/quality/heldout2-first-run.json)
+the model saw each document's title, and it accepted 33 true claims. Using the
+sample PDFs then showed that a file name matters too ("the brochure"), so the
+name now has both parts. The false claims flagged stayed at 37. Without any
+document name it accepted [only 16 true claims](evidence/quality/heldout2-no-titles.json).
+
+An [earlier set](../apps/api/evals/heldout.json) of 100 claims gave 57 of 60
+false claims flagged, against 14 [before](evidence/quality/heldout-before.json),
+in its [single run](evidence/quality/heldout-after.json). Its mistakes were then
+studied to find the document name fix, so it is no longer a test.
 
 **SciFact.** 340 pairs from the dev split of
 [SciFact](https://github.com/allenai/scifact): a real scientific claim, a paper
 abstract and an expert label. Thresholds were chosen on a sample of the train
-split only.
+split only. The entailment model ran on the dev split twice, without and then
+with the paper's title. The table shows the second run. The first accepted 7, 4
+and 60 claims in the same three groups.
 
 | | Words and embeddings | Entailment model |
 | --- | ---: | ---: |
-| Contradicted claims accepted | 56/71 | **7/71** |
-| Unsettled claims accepted | 54/131 | **4/131** |
-| Supported claims accepted | **116/138** | 60/138 |
-| Accepted claims that are supported | 116/226 (51%) | **60/71 (85%)** |
+| Contradicted claims accepted | 56/71 | **6/71** |
+| Unsettled claims accepted | 54/131 | **3/131** |
+| Supported claims accepted | **116/138** | 63/138 |
+| Accepted claims that are supported | 116/226 (51%) | **63/72 (88%)** |
 
-**What this means.** "Supported" can now be trusted far more often, and the cost
-is caution: many correct rewordings are left as "not confirmed". The conflict
-flag is weaker. On the held-out set 37 of 38 were real contradictions, but on
-SciFact only 26 of 46 were. The interface therefore says "possible conflict" and
-quotes the sentence, so the reader decides.
+**What this means.** "Supported" can be trusted far more often. The cost is
+caution: more than half of the correct SciFact claims are left as "not
+confirmed". The conflict flag is weaker. On the held-out set 28 of 29 were real
+contradictions, but on SciFact only 28 of 48 were. The interface therefore says
+"possible conflict" and quotes the sentence, so the reader decides.
 
 The same author wrote the held-out documents, the claims and the checker's
-rules. SciFact does not have that weakness. A check takes about half a second
-per claim on a laptop CPU, in a background worker.
+rules. SciFact does not have that weakness. A check takes about 0.6 seconds per
+claim on a laptop CPU, in a background worker.
 
 The [40 older claims](../apps/api/evals/claim_probes.json) helped to choose the
 model, so its result on them is not a test: all 30 false claims flagged and 8 of
@@ -167,8 +180,46 @@ Run from `apps/api` with the
 [local models](OPERATIONS.md#local-models-for-search-and-claim-checks) installed.
 
 ```bash
-python -m evals.heldout --check entailment --out /tmp/heldout.json
+python -m evals.heldout --set heldout2 --out /tmp/heldout.json
 python -m evals.scifact_claims --data <scifact/data> --split dev --check entailment
+```
+
+## Follow-up questions
+
+A model used to rewrite every question before the search, and the rewrite
+replaced the question. After another question, the rewrite sometimes asked about
+the earlier subject, or was the sentence "I cannot find that information". The
+search then missed a passage that was there.
+
+Nexus now always searches the user's own words. The rewrite of a follow-up is
+searched as well, and a first question needs no rewrite.
+
+Qwen3 4B answered the 20 answerable and 5 unanswerable questions of the held-out
+set, each asked straight after another question from the set. The two are often
+about different documents, which makes this a hard case.
+
+| | Before | After | First questions |
+| --- | ---: | ---: | ---: |
+| Correct passage retrieved | 15/20 | **20/20** | 20/20 |
+| Answers with the required fact | 15/20 | **20/20** | 20/20 |
+| Wrongly refused | 5/20 | **0/20** | 0/20 |
+| Unanswerable questions refused | 5/5 | 5/5 | 5/5 |
+| Sentences in answers marked as supported | 13/15 | 18/20 | 18/20 |
+
+Raw runs: [before](evidence/quality/heldout2-live-follow-up-before.json),
+[after](evidence/quality/heldout2-live-follow-up.json),
+[first questions](evidence/quality/heldout2-live.json). The fault was found with
+the sample PDFs, not with this set. The documents are short and each question
+asks for one fact, so this does not show quality on long documents.
+
+**Context size.** The prompt now holds up to 1,500 tokens of passages instead of
+600. On the earlier held-out set this made no measurable difference: 20 of 20
+facts and 5 of 5 refusals [before](evidence/quality/heldout-live-small-context.json)
+and [after](evidence/quality/heldout-live-large-context.json). It is there for
+longer documents, which are not measured yet.
+
+```bash
+python -m evals.heldout --live --follow-up --gateway-url http://127.0.0.1:8080
 ```
 
 ## Model gateway

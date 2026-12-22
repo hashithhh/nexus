@@ -5,6 +5,7 @@ import { Markdown } from "@/features/chat/components/markdown";
 import { SourceCards } from "@/features/chat/components/sources";
 import { ToolCardList } from "@/features/chat/components/tool-card";
 import type { SourceRef } from "@/lib/api-client";
+import { modelLabel } from "@/lib/utils";
 import { useChatStore } from "@/store/chat-store";
 
 export function StreamingMessage({
@@ -14,7 +15,7 @@ export function StreamingMessage({
 }) {
   const streamText = useChatStore((s) => s.streamText);
   const agentName = useChatStore((s) => s.agentName);
-  const modelUsed = useChatStore((s) => s.modelUsed);
+  const modelUsed = modelLabel(useChatStore((s) => s.modelUsed));
   const toolCalls = useChatStore((s) => s.toolCalls);
   const sources = useChatStore((s) => s.sources);
 

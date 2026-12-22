@@ -18,3 +18,8 @@ export function formatBytes(bytes: number): string {
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${unit}`;
 }
+
+/** "default" is the gateway's alias for its own model, so it tells a reader nothing. */
+export function modelLabel(name?: string): string | undefined {
+  return name === "default" ? undefined : name;
+}

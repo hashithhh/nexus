@@ -15,7 +15,7 @@ class ResearchAgent(BaseAgent):
     def __init__(
         self,
         default_model: str | None = None,
-        temperature: float = 0.5,
+        temperature: float = 0.0,  # as in the recorded evaluations
         max_tokens: int | None = None,
     ) -> None:
         system_prompt = (

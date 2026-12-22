@@ -18,8 +18,9 @@ It runs with hosted models, or fully on your own machine.
 
 | Question | Result | Test |
 | --- | --- | --- |
-| Does it catch false claims? | **57 of 60** flagged. The earlier word-matching checker flagged 14. | [100 claims](docs/EVIDENCE.md#claim-checks), written before the checker was run |
-| Can you trust "supported"? | **85%** of accepted scientific claims were right, up from 51% | [340 expert-labelled pairs](docs/EVIDENCE.md#claim-checks) from SciFact |
+| Does it catch false claims? | **37 of 40** flagged. The earlier word-matching checker flagged 9. | [80 claims](docs/EVIDENCE.md#claim-checks), written before the checker ran on them |
+| Can you trust "supported"? | **88%** of accepted scientific claims were right, up from 51% | [340 expert-labelled pairs](docs/EVIDENCE.md#claim-checks) from SciFact |
+| Do follow-up questions work? | **20 of 20** answered. Five failed before a search fix. | [Local 4B model](docs/EVIDENCE.md#follow-up-questions) on short documents |
 | Does it recover from a crash? | A second worker finished the job of a worker that was killed | [Recovery drill](docs/EVIDENCE.md#worker-crash-recovery) |
 | Does it scale with load? | Workers went from 0 to 4 and finished all 100 uploads | [Local Kubernetes run](docs/EVIDENCE.md#kubernetes-and-keda) |
 

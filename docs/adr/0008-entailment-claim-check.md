@@ -13,7 +13,9 @@ share almost every word, so no threshold on overlap can separate them.
 
 Use a small natural language inference model, `nli-deberta-v3-xsmall`, 8-bit
 ONNX, on the CPU. For each claim it compares every passage sentence, then every
-pair of neighbouring sentences, and returns one of three verdicts.
+pair of neighbouring sentences, and returns one of three verdicts. The model
+reads each sentence with its document's name in front, because answers say "the
+Larkspur study found" where the source says "we found".
 
 | Verdict | Rule |
 | --- | --- |
@@ -31,15 +33,15 @@ stored claim records which method checked it.
 ## How the rules were chosen
 
 Models and thresholds were compared on the 40 older claims and on a sample of
-the SciFact train split. The held-out set was committed before any checker
-scored it, and it and the SciFact dev split were each run once with the final
-rules. [Results](../EVIDENCE.md#claim-checks).
+the SciFact train split. The document name was added after studying mistakes on
+the first held-out set, so a second set was written and committed before the
+change was chosen. Every run on a test set is listed with the results. [Results](../EVIDENCE.md#claim-checks).
 
 ## Consequences
 
 - Far fewer false claims are shown as supported.
 - More true claims are left as "not confirmed", mostly rewordings.
-- A claim takes about half a second of CPU instead of 20 ms. The work runs in a
+- A claim takes about 0.6 seconds of CPU instead of 20 ms. The work runs in a
   background worker, so the answer does not wait for it.
 - The model adds an 87 MB file. Its hash is checked on download and on load.
 

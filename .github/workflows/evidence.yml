@@ -18,7 +18,7 @@ jobs:
       - run: PYTHONPATH=. python scripts/fetch_semantic.py --scifact
       - run: PYTHONPATH=. OPENBLAS_NUM_THREADS=2 python benchmarks/scifact.py ~/.cache/nexus/minilm --rerank > result.json
       - run: python benchmarks/check_results.py result.json
-      - run: python -m evals.heldout --check entailment --out heldout.json
+      - run: python -m evals.heldout --set heldout2 --check entailment --out heldout.json
       - run: python benchmarks/check_claims.py heldout.json
       - uses: actions/upload-artifact@v4
         if: always()

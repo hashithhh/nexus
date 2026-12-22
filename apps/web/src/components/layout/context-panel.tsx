@@ -19,6 +19,7 @@ import { ToolCardList } from "@/features/chat/components/tool-card";
 import type { SourceRef } from "@/lib/api-client";
 import { qk } from "@/lib/query-keys";
 import { sessionRepo } from "@/lib/sessions";
+import { modelLabel } from "@/lib/utils";
 import { useAgentsStore } from "@/store/agents-store";
 import { useChatStore } from "@/store/chat-store";
 import { useUiStore } from "@/store/ui-store";
@@ -189,9 +190,9 @@ export function ContextPanel() {
                     <span className="text-[12px]">
                       {isStreamingHere ? "Answering" : "Answered"}
                     </span>
-                    {!isStreamingHere && lastRun?.modelUsed && (
+                    {!isStreamingHere && modelLabel(lastRun?.modelUsed) && (
                       <span className="font-mono text-[10px] text-subtle">
-                        {lastRun.modelUsed}
+                        {modelLabel(lastRun?.modelUsed)}
                       </span>
                     )}
                   </div>

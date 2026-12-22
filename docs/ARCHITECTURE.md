@@ -62,9 +62,10 @@ stateless and never touches either.
    hands the query to `ManagerAgent`, which runs every query on
    `ResearchAgent`.
 2. `ContextRetriever` (`app/rag/retrieval/context.py`) gathers recent
-   conversation history, then documents: the query is rewritten, searched by
-   vector and BM25, merged with reciprocal rank fusion, optionally reranked,
-   and passed through a confidence gate.
+   conversation history, then documents. It searches the user's own words, and
+   for a follow-up also one rewrite that makes sense on its own. Each search
+   uses vectors and BM25, merges them with reciprocal rank fusion, optionally
+   reranks, and passes through a confidence gate.
 3. `build_grounded_prompt` builds the prompt. A document-scoped question with
    nothing retrieved gets a fixed refusal rather than a guess.
 4. `base_agent.resolve_llm_provider()` picks the provider: explicit
