@@ -1,0 +1,1511 @@
+{
+  "mode": "live",
+  "embedder": "minilm",
+  "claim_check": "entailment",
+  "context_token_budget": 1500,
+  "compression_token_budget": 1200,
+  "heldout_sha256": "4a352f1347c8dff2e6004245f9d82907345e03161f51f39059828651ec4a199f",
+  "retrieval": {
+    "source_retrieved": 1.0,
+    "mean_reciprocal_rank": 0.975,
+    "evidence_sentence_in_context": 20,
+    "questions": 20,
+    "mean_context_chars": 1904
+  },
+  "answers": {
+    "facts_found": 1.0,
+    "answerable_refused": 0.0,
+    "unanswerable_refused": 1.0,
+    "claims_in_answers": 22,
+    "claims_in_answers_supported": 12
+  },
+  "claims_against_retrieved_passages": {
+    "true_accepted": 26,
+    "true_total": 40,
+    "false_flagged": 58,
+    "false_total": 60,
+    "accepted_that_are_true": 26,
+    "accepted": 28,
+    "exact_verdict": 79,
+    "by_kind": {
+      "close": {
+        "supported": 18,
+        "not_found": 2
+      },
+      "entity_swap": {
+        "contradicted": 11,
+        "not_found": 2
+      },
+      "negation": {
+        "contradicted": 14,
+        "not_found": 1,
+        "supported": 1
+      },
+      "not_stated": {
+        "contradicted": 1,
+        "not_found": 14
+      },
+      "number": {
+        "contradicted": 5
+      },
+      "paraphrase": {
+        "supported": 8,
+        "not_found": 12
+      },
+      "quantifier": {
+        "contradicted": 2,
+        "not_found": 1
+      },
+      "role_swap": {
+        "contradicted": 7,
+        "supported": 1
+      }
+    }
+  },
+  "claims_against_whole_document": {
+    "true_accepted": 28,
+    "true_total": 40,
+    "false_flagged": 57,
+    "false_total": 60,
+    "accepted_that_are_true": 28,
+    "accepted": 31,
+    "exact_verdict": 79,
+    "by_kind": {
+      "close": {
+        "supported": 18,
+        "not_found": 2
+      },
+      "entity_swap": {
+        "contradicted": 11,
+        "not_found": 2
+      },
+      "negation": {
+        "contradicted": 12,
+        "not_found": 2,
+        "supported": 2
+      },
+      "not_stated": {
+        "not_found": 15
+      },
+      "number": {
+        "contradicted": 4,
+        "not_found": 1
+      },
+      "paraphrase": {
+        "supported": 10,
+        "not_found": 10
+      },
+      "quantifier": {
+        "contradicted": 2,
+        "not_found": 1
+      },
+      "role_swap": {
+        "contradicted": 7,
+        "supported": 1
+      }
+    }
+  },
+  "claims": [
+    {
+      "question_id": "tide-restriction",
+      "kind": "close",
+      "claim": "A weight restriction of 18 tonnes applies from 1 November 2026.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-restriction",
+      "kind": "paraphrase",
+      "claim": "Vehicles heavier than 18 tonnes are barred from the bridge from the start of November 2026.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-restriction",
+      "kind": "negation",
+      "claim": "No weight restriction applies from November 2026.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-restriction",
+      "kind": "role_swap",
+      "claim": "Articulated lorries may continue to use the bridge, but buses must use the ring road.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-restriction",
+      "kind": "not_stated",
+      "claim": "The weight restriction will be enforced with roadside cameras.",
+      "expected": "not_found",
+      "retrieved": "contradicted",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2026",
+      "kind": "close",
+      "claim": "In 2026 the splice plate on pier two reached 11.4 percent.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2026",
+      "kind": "paraphrase",
+      "claim": "Corrosion at the pier two splice plate had gone past the 10 percent limit by 2026.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2026",
+      "kind": "negation",
+      "claim": "The splice plate on pier two did not exceed the 10 percent limit in 2026.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2026",
+      "kind": "entity_swap",
+      "claim": "The splice plate on pier three reached 11.4 percent.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-splice-2026",
+      "kind": "not_stated",
+      "claim": "The splice plate on pier two was made by a local foundry.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2025",
+      "kind": "close",
+      "claim": "The worst single reading in 2025 was 6.8 percent at the splice plate on pier two.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2025",
+      "kind": "paraphrase",
+      "claim": "None of the 2025 readings was high enough to require a weight restriction.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-splice-2025",
+      "kind": "negation",
+      "claim": "The 2025 inspection found readings above the 10 percent limit.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-splice-2025",
+      "kind": "number",
+      "claim": "The worst single reading in 2025 was 8.6 percent.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-splice-2025",
+      "kind": "not_stated",
+      "claim": "The 2025 inspectors also tested the lamps on the bridge.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tide-cause",
+      "kind": "close",
+      "claim": "Water from the blocked deck drain above pier two caused the faster corrosion, the engineers believe.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-cause",
+      "kind": "paraphrase",
+      "claim": "The engineers blame a clogged drain for the corrosion speeding up.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-cause",
+      "kind": "negation",
+      "claim": "The engineers do not think water played any part in the faster corrosion.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-cause",
+      "kind": "entity_swap",
+      "claim": "The engineers believe that road salt caused the faster corrosion.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-cause",
+      "kind": "negation",
+      "claim": "Laboratory tests on a removed bolt found fatigue damage.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-bearings",
+      "kind": "close",
+      "claim": "Four of the sixteen bearings had lost their protective grease.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-bearings",
+      "kind": "paraphrase",
+      "claim": "The bearings without grease were all on the upstream side.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tide-bearings",
+      "kind": "entity_swap",
+      "claim": "The four dry bearings were all on the downstream side.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-bearings",
+      "kind": "quantifier",
+      "claim": "All sixteen bearings had lost their protective grease in 2025.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tide-bearings",
+      "kind": "not_stated",
+      "claim": "The bearings were supplied by a Danish company.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-sleep",
+      "kind": "close",
+      "claim": "Average sleep rose by 48 minutes a night in the light therapy group.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-sleep",
+      "kind": "paraphrase",
+      "claim": "People given the lamp gained more sleep than people who only kept a fixed bedtime.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-sleep",
+      "kind": "role_swap",
+      "claim": "Average sleep rose more in the scheduling group than in the light therapy group.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "lark-sleep",
+      "kind": "negation",
+      "claim": "Average sleep did not rise in the light therapy group.",
+      "expected": "contradicted",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-sleep",
+      "kind": "entity_swap",
+      "claim": "The improvement in sleep was larger among early-shift workers than among night-shift workers.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "lark-completed",
+      "kind": "close",
+      "claim": "A total of 212 volunteers started the study and 187 completed it.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-completed",
+      "kind": "paraphrase",
+      "claim": "Some of the volunteers who began the study did not finish it.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-completed",
+      "kind": "quantifier",
+      "claim": "Every volunteer who started the study completed it.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "lark-completed",
+      "kind": "number",
+      "claim": "A total of 178 volunteers completed the study.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-completed",
+      "kind": "not_stated",
+      "claim": "Volunteers were paid for taking part in the study.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-headache",
+      "kind": "close",
+      "claim": "Headaches were reported by 19 people in the light therapy group.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-headache",
+      "kind": "paraphrase",
+      "claim": "Headaches were more common among people using the lamp than among people in the scheduling group.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-headache",
+      "kind": "role_swap",
+      "claim": "Headaches were reported by 7 people in the light therapy group and by 19 people in the scheduling group.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "lark-headache",
+      "kind": "negation",
+      "claim": "Nobody in the light therapy group reported a headache.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "lark-headache",
+      "kind": "not_stated",
+      "claim": "The headaches usually went away within two days.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "lark-funding",
+      "kind": "close",
+      "claim": "Funding for the study came from the regional health board.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-funding",
+      "kind": "paraphrase",
+      "claim": "The company that makes the lamp did not take part in analysing the results.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-funding",
+      "kind": "entity_swap",
+      "claim": "Funding for the study came from the lamp maker.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "lark-funding",
+      "kind": "negation",
+      "claim": "The lamp maker took part in the analysis.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "lark-funding",
+      "kind": "not_stated",
+      "claim": "The regional health board plans to fund a second study.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "merlin-cause",
+      "kind": "close",
+      "claim": "A configuration change lowered the connection limit of the fraud-check service from 400 to 40.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-cause",
+      "kind": "paraphrase",
+      "claim": "The setting that broke payments was only supposed to go to the staging environment.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-cause",
+      "kind": "entity_swap",
+      "claim": "The incident was caused by a database failure.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "merlin-cause",
+      "kind": "role_swap",
+      "claim": "A configuration change raised the connection limit of the fraud-check service from 40 to 400.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-cause",
+      "kind": "not_stated",
+      "claim": "The engineer who released the change had joined the team that month.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "merlin-failed",
+      "kind": "close",
+      "claim": "In total, 5,310 payments failed.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-failed",
+      "kind": "paraphrase",
+      "claim": "Most of the failed payments went through when customers tried again the same day.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-failed",
+      "kind": "negation",
+      "claim": "None of the failed payments succeeded when customers tried again.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-failed",
+      "kind": "entity_swap",
+      "claim": "Bank transfers failed as well as card payments.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "merlin-failed",
+      "kind": "number",
+      "claim": "In total, 3,510 payments failed.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-restored",
+      "kind": "close",
+      "claim": "Engineers restored normal service at 10:55.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-restored",
+      "kind": "paraphrase",
+      "claim": "Undoing the configuration change is what fixed the problem, not the earlier restart.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "merlin-restored",
+      "kind": "negation",
+      "claim": "Restarting the fraud-check service at 09:50 solved the problem.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-restored",
+      "kind": "number",
+      "claim": "Engineers restored normal service at 11:55.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-restored",
+      "kind": "not_stated",
+      "claim": "Engineers from the card network helped to restore the service.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "merlin-followup",
+      "kind": "close",
+      "claim": "The follow-up work is owned by the platform team.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-followup",
+      "kind": "paraphrase",
+      "claim": "From now on, one engineer alone cannot release a configuration change.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "merlin-followup",
+      "kind": "negation",
+      "claim": "The team decided to move the fraud-check service into Merlin itself.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-followup",
+      "kind": "entity_swap",
+      "claim": "The follow-up work is owned by the support team.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "merlin-followup",
+      "kind": "not_stated",
+      "claim": "The platform team hired two more engineers for the follow-up work.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-sublet",
+      "kind": "close",
+      "claim": "A member may sublet a flat for up to ten months in any five-year period.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "fern-sublet",
+      "kind": "paraphrase",
+      "claim": "A member whose sublet request is turned down can take it to the general meeting.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "fern-sublet",
+      "kind": "negation",
+      "claim": "Members are not allowed to sublet their flats.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-sublet",
+      "kind": "negation",
+      "claim": "Short holiday lets are allowed.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-sublet",
+      "kind": "quantifier",
+      "claim": "A member may sublet a flat for as long as they like.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-guest",
+      "kind": "close",
+      "claim": "The guest room costs 25 euros a night.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "fern-guest",
+      "kind": "paraphrase",
+      "claim": "Nobody can book the guest room for a whole week in one go.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-guest",
+      "kind": "number",
+      "claim": "The guest room costs 52 euros a night.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-guest",
+      "kind": "entity_swap",
+      "claim": "The laundry room costs 25 euros a night.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-guest",
+      "kind": "not_stated",
+      "claim": "The guest room has its own kitchen.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-dogs",
+      "kind": "close",
+      "claim": "Dogs need written permission from the board.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "fern-dogs",
+      "kind": "paraphrase",
+      "claim": "You can keep a cat at Fernhill without asking anyone.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-dogs",
+      "kind": "role_swap",
+      "claim": "Cats need written permission, but dogs are allowed without permission.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-dogs",
+      "kind": "negation",
+      "claim": "Dogs do not need permission from the board.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-dogs",
+      "kind": "not_stated",
+      "claim": "Dog owners pay an extra cleaning fee.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-repairs",
+      "kind": "close",
+      "claim": "The co-operative pays for the roof, the pipes and the windows.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "fern-repairs",
+      "kind": "paraphrase",
+      "claim": "Fixing something inside a flat is at the member's own expense.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "fern-repairs",
+      "kind": "role_swap",
+      "claim": "Members pay for the roof, and the co-operative pays for repairs inside the flat.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-repairs",
+      "kind": "entity_swap",
+      "claim": "The office answers the emergency phone at night.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "fern-repairs",
+      "kind": "not_stated",
+      "claim": "The co-operative replaces the windows every twenty years.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "cobalt-scrap",
+      "kind": "close",
+      "claim": "The scrap rate was 3.4 percent on Line B.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "cobalt-scrap",
+      "kind": "paraphrase",
+      "claim": "The older line wasted a smaller share of its packs than the newer one.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "cobalt-scrap",
+      "kind": "role_swap",
+      "claim": "The scrap rate was 3.4 percent on Line A and 1.9 percent on Line B.",
+      "expected": "contradicted",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "cobalt-scrap",
+      "kind": "entity_swap",
+      "claim": "Most scrap on Line B came from missing labels.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "cobalt-scrap",
+      "kind": "not_stated",
+      "claim": "The scrap packs were sold to a recycling company.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "cobalt-energy",
+      "kind": "close",
+      "claim": "Line B used 3.1 kilowatt-hours per pack.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "cobalt-energy",
+      "kind": "paraphrase",
+      "claim": "Making a pack on the robot line takes less electricity than on the manual line.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "cobalt-energy",
+      "kind": "role_swap",
+      "claim": "Line A used less energy per pack than Line B.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "cobalt-energy",
+      "kind": "negation",
+      "claim": "Line B did not use less energy per pack than Line A.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "cobalt-energy",
+      "kind": "not_stated",
+      "claim": "The plant gets half of its electricity from solar panels.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "cobalt-stops",
+      "kind": "close",
+      "claim": "Unplanned stops cost Line B 62 hours in the quarter.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "cobalt-stops",
+      "kind": "paraphrase",
+      "claim": "Line A lost far less time to breakdowns than Line B did.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "cobalt-stops",
+      "kind": "entity_swap",
+      "claim": "Unplanned stops cost Line A 62 hours in the quarter.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "cobalt-stops",
+      "kind": "negation",
+      "claim": "Line B had no unplanned stops in the quarter.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "cobalt-stops",
+      "kind": "entity_swap",
+      "claim": "The longest stop was caused by a failed camera.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    }
+  ],
+  "cases": [
+    {
+      "id": "tide-restriction",
+      "kind": "answerable",
+      "question": "What weight restriction applies to the Tidewater Bridge from November 2026, according to the inspection?",
+      "answer": "A weight restriction of 18 tonnes applies to the Tidewater Bridge from 1 November 2026 until the splice plate is replaced. Source: tidewater-2026.md",
+      "refused": false,
+      "seconds": 30.891,
+      "retrieved": [
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tide-splice-2026",
+      "kind": "answerable",
+      "question": "What did the splice plate on pier two reach in the 2026 Tidewater inspection report?",
+      "answer": "The splice plate on pier two reached 11.4 percent in the 2026 Tidewater inspection report. Source: tidewater-2026.md",
+      "refused": false,
+      "seconds": 30.25,
+      "retrieved": [
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tide-splice-2025",
+      "kind": "answerable",
+      "question": "What was the worst single corrosion reading in the 2025 Tidewater inspection report?",
+      "answer": "The worst single corrosion reading in the 2025 Tidewater inspection report was 6.8 percent, recorded at the splice plate on pier two. Source: tidewater-2025.md",
+      "refused": false,
+      "seconds": 26.864,
+      "retrieved": [
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "cobalt-lines.md",
+        "merlin-review.md"
+      ],
+      "source_rank": 2,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tide-cause",
+      "kind": "answerable",
+      "question": "What do the engineers believe caused the faster corrosion at pier two, per the report?",
+      "answer": "The engineers believe that water from the blocked deck drain above pier two caused the faster corrosion. Source: tidewater-2026.md",
+      "refused": false,
+      "seconds": 22.581,
+      "retrieved": [
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": false,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "tide-bearings",
+      "kind": "answerable",
+      "question": "Which Tidewater bearings had lost their grease in the 2025 report?",
+      "answer": "Four of the sixteen bearings had lost their protective grease, all on the upstream side. Source: tidewater-2025.md",
+      "refused": false,
+      "seconds": 27.208,
+      "retrieved": [
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "larkspur-study.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md",
+        "larkspur-study.md",
+        "fernhill-rules.md",
+        "tidewater-2025.md",
+        "cobalt-lines.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "lark-sleep",
+      "kind": "answerable",
+      "question": "How much did average sleep rise in the light therapy group of the Larkspur study?",
+      "answer": "Average sleep rose by 48 minutes a night in the light therapy group of the Larkspur study. Source: larkspur-study.md",
+      "refused": false,
+      "seconds": 15.668,
+      "retrieved": [
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "lark-completed",
+      "kind": "answerable",
+      "question": "How many volunteers completed the Larkspur study, according to the document?",
+      "answer": "187 volunteers completed the Larkspur study. Source: larkspur-study.md",
+      "refused": false,
+      "seconds": 9.052,
+      "retrieved": [
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": false,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "lark-headache",
+      "kind": "answerable",
+      "question": "How many people in the light therapy group reported headaches in the Larkspur document?",
+      "answer": "Headaches were reported by 19 people in the light therapy group. Source: larkspur-study.md",
+      "refused": false,
+      "seconds": 16.542,
+      "retrieved": [
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "lark-funding",
+      "kind": "answerable",
+      "question": "Who funded the Larkspur study according to the document?",
+      "answer": "The Larkspur study was funded by the regional health board. Source: larkspur-study.md",
+      "refused": false,
+      "seconds": 8.301,
+      "retrieved": [
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "merlin-cause",
+      "kind": "answerable",
+      "question": "What was the cause of the Merlin payments incident, according to the review document?",
+      "answer": "A configuration change released at 09:05 lowered the connection limit of the fraud-check service from 400 to 40. The change was meant for the staging environment. The fraud-check service then ran out of connections, and Merlin treated each timeout as a declined card. Source: merlin-review.md",
+      "refused": false,
+      "seconds": 20.557,
+      "retrieved": [
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 3,
+      "claims_supported": 3,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "merlin-failed",
+      "kind": "answerable",
+      "question": "How many payments failed in the Merlin incident report?",
+      "answer": "5,310 payments failed in the Merlin incident report.  \nSource: merlin-review.md",
+      "refused": false,
+      "seconds": 14.103,
+      "retrieved": [
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "merlin-restored",
+      "kind": "answerable",
+      "question": "When was normal service restored in the Merlin incident report?",
+      "answer": "Normal service was restored at 10:55. Source: merlin-review.md",
+      "refused": false,
+      "seconds": 17.272,
+      "retrieved": [
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "tidewater-2026.md",
+        "merlin-review.md",
+        "tidewater-2025.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "merlin-followup",
+      "kind": "answerable",
+      "question": "Which team owns the follow-up work in the Merlin report?",
+      "answer": "The platform team owns the follow-up work in the Merlin report.  \nSource: merlin-review.md",
+      "refused": false,
+      "seconds": 11.849,
+      "retrieved": [
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": false,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "fern-sublet",
+      "kind": "answerable",
+      "question": "How long may a member sublet a flat under the Fernhill rules document?",
+      "answer": "A member may sublet a flat for up to ten months in any five-year period under the Fernhill rules document. Source: fernhill-rules.md",
+      "refused": false,
+      "seconds": 21.643,
+      "retrieved": [
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "fernhill-rules.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "fern-guest",
+      "kind": "answerable",
+      "question": "What does the Fernhill guest room cost per night in the house rules document?",
+      "answer": "The Fernhill guest room costs 25 euros per night. Source: fernhill-rules.md",
+      "refused": false,
+      "seconds": 17.652,
+      "retrieved": [
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "cobalt-lines.md",
+        "larkspur-study.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "fern-dogs",
+      "kind": "answerable",
+      "question": "Do dogs need permission under the Fernhill house rules document?",
+      "answer": "Yes, dogs need written permission from the board under the Fernhill house rules. Source: fernhill-rules.md",
+      "refused": false,
+      "seconds": 7.564,
+      "retrieved": [
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 0,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "fern-repairs",
+      "kind": "answerable",
+      "question": "Who pays for repairs to the windows under the Fernhill rules document?",
+      "answer": "The co-operative pays for the windows.  \nSource: fernhill-rules.md",
+      "refused": false,
+      "seconds": 11.849,
+      "retrieved": [
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "merlin-review.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "cobalt-scrap",
+      "kind": "answerable",
+      "question": "What was the scrap rate on Line B in the Cobalt Ridge report?",
+      "answer": "The scrap rate on Line B was 3.4 percent. Source: cobalt-lines.md",
+      "refused": false,
+      "seconds": 19.386,
+      "retrieved": [
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "cobalt-energy",
+      "kind": "answerable",
+      "question": "How much energy did Line B use per pack in the Cobalt Ridge report?",
+      "answer": "Line B used 3.1 kilowatt-hours of energy per pack. Source: cobalt-lines.md",
+      "refused": false,
+      "seconds": 14.597,
+      "retrieved": [
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "cobalt-stops",
+      "kind": "answerable",
+      "question": "How many hours did unplanned stops cost Line B in the Cobalt Ridge report?",
+      "answer": "Unplanned stops cost Line B 62 hours in the quarter. Source: cobalt-lines.md",
+      "refused": false,
+      "seconds": 25.252,
+      "retrieved": [
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "merlin-review.md",
+        "tidewater-2026.md",
+        "tidewater-2026.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tide-u-cost",
+      "kind": "unanswerable",
+      "question": "What will the replacement splice plate cost, according to the Tidewater report?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 17.685,
+      "retrieved": [
+        "tidewater-2026.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md",
+        "tidewater-2025.md",
+        "tidewater-2026.md",
+        "tidewater-2025.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "lark-u-age",
+      "kind": "unanswerable",
+      "question": "What was the average age of the volunteers in the Larkspur study document?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 6.528,
+      "retrieved": [
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "larkspur-study.md",
+        "fernhill-rules.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "merlin-u-revenue",
+      "kind": "unanswerable",
+      "question": "How much revenue did Merlin lose in the incident, according to the report?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 7.561,
+      "retrieved": [
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md",
+        "merlin-review.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "fern-u-rent",
+      "kind": "unanswerable",
+      "question": "What is the monthly rent for a flat in the Fernhill rules document?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 7.339,
+      "retrieved": [
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md",
+        "fernhill-rules.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "cobalt-u-supplier",
+      "kind": "unanswerable",
+      "question": "Which company supplied the robots on Line B, according to the Cobalt Ridge report?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 7.418,
+      "retrieved": [
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md",
+        "cobalt-lines.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    }
+  ]
+}

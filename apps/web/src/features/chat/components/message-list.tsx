@@ -40,6 +40,12 @@ export function MessageList({
     ? [...messages, STREAM_SENTINEL]
     : messages;
 
+  // Someone who has just asked wants to see the answer, wherever they had
+  // scrolled to. This runs before the effect below, which does the scrolling.
+  useEffect(() => {
+    if (isStreamingHere) atBottomRef.current = true;
+  }, [isStreamingHere]);
+
   // Keep pinned to the bottom while tokens stream in.
   useEffect(() => {
     if (isStreamingHere && atBottomRef.current) {

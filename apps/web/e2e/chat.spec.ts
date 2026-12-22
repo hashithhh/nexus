@@ -204,3 +204,22 @@ test("stops after ten minutes and allows a manual status check", async ({ page }
   await retry.click();
   await expect(page.getByText("Measurement failed")).toBeVisible();
 });
+
+test("a new question comes into view after scrolling up", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const answers = page.getByText("with a shared substrate", { exact: false });
+  await sendMessage(page, "First question");
+  await page.waitForURL(/\/chat\/.+/);
+  await expect(answers.last()).toBeVisible();
+  await sendMessage(page, "Second question");
+  await expect(page.getByText("Second question")).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+
+  await page.getByText("Second question").hover();
+  await page.mouse.wheel(0, -5000);
+  await expect(page.getByRole("button", { name: "Latest" })).toBeVisible();
+
+  await sendMessage(page, "Third question");
+  await expect(page.getByText("Third question")).toBeInViewport();
+  await expect(answers.last()).toBeInViewport();
+});
