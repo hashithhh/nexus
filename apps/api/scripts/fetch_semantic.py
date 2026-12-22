@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
+from app.attribution.entailment import ASSETS as ENTAILMENT
 from app.rag.embeddings.minilm import ASSETS
 from app.rag.retrieval.onnx_ranker import ASSETS as RANKER
 
@@ -34,16 +35,13 @@ def main():
     parser.add_argument("--scifact", action="store_true")
     args = parser.parse_args()
     for model, folder, assets in [
-        ("all-MiniLM-L6-v2", args.directory, ASSETS),
-        ("ms-marco-MiniLM-L-6-v2", args.directory / "ranker", RANKER),
+        ("Xenova/all-MiniLM-L6-v2", args.directory, ASSETS),
+        ("Xenova/ms-marco-MiniLM-L-6-v2", args.directory / "ranker", RANKER),
+        ("cross-encoder/nli-deberta-v3-xsmall", args.directory / "entailment", ENTAILMENT),
     ]:
         for name, digest in assets.items():
             remote = ("onnx/" if name.endswith(".onnx") else "") + name
-            fetch(
-                folder / name,
-                f"https://huggingface.co/Xenova/{model}/resolve/main/{remote}",
-                digest,
-            )
+            fetch(folder / name, f"https://huggingface.co/{model}/resolve/main/{remote}", digest)
     if args.scifact:
         fetch(
             args.directory / "scifact.zip",

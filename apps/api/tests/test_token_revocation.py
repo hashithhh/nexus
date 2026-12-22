@@ -53,12 +53,8 @@ def fake_redis(monkeypatch):
 async def test_a_revoked_jti_reads_as_revoked(fake_redis) -> None:
     await token_revocation.revoke_refresh_token("jti-1", ttl_seconds=3600)
 
-    assert await token_revocation.is_refresh_token_revoked("jti-1") is True
-
-
-@pytest.mark.asyncio
-async def test_an_unrevoked_jti_reads_as_allowed(fake_redis) -> None:
-    assert await token_revocation.is_refresh_token_revoked("never-seen") is False
+    outcome = await token_revocation.consume_refresh_token("jti-1", ttl_seconds=3600)
+    assert outcome is token_revocation.Consumption.REVOKED
 
 
 @pytest.mark.asyncio
@@ -74,7 +70,7 @@ async def test_checks_fail_open_when_redis_is_down(monkeypatch) -> None:
     token_revocation.breaker.reset()
     monkeypatch.setattr(token_revocation, "get_redis", lambda: FakeRedis(explode=True))
 
-    assert await token_revocation.is_refresh_token_revoked("jti-3") is False
+    assert await token_revocation.is_family_revoked("family-3") is False
     token_revocation.breaker.reset()
 
 
@@ -100,7 +96,7 @@ async def test_a_dead_redis_is_not_retried_on_every_call(monkeypatch) -> None:
     monkeypatch.setattr(token_revocation, "get_redis", counting)
 
     for _ in range(5):
-        await token_revocation.is_refresh_token_revoked("jti-5")
+        await token_revocation.is_family_revoked("family-5")
 
     assert attempts == 1, "the breaker must skip a known-dead Redis"
     token_revocation.breaker.reset()

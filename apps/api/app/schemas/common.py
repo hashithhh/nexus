@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Generic, Literal, TypeVar
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
-
-T = TypeVar("T")
 
 
 class APIModel(BaseModel):
@@ -21,12 +19,6 @@ class APIModel(BaseModel):
     model_config = ConfigDict(json_schema_serialization_defaults_required=True)
 
 
-class ORMModel(APIModel):
-    """Base for models that serialize from SQLAlchemy ORM objects."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-
 class Message(APIModel):
     """Generic message envelope."""
 
@@ -38,12 +30,3 @@ class Readiness(APIModel):
 
     status: Literal["ready", "degraded"]
     checks: dict[str, Literal["ok", "fail"]]
-
-
-class Page(APIModel, Generic[T]):
-    """Generic paginated response."""
-
-    items: list[T]
-    total: int
-    page: int
-    page_size: int

@@ -106,6 +106,7 @@ def _configure_environment(args: argparse.Namespace) -> None:
         "CACHE_ENABLED": "false",
         "RATE_LIMIT_ENABLED": "false",
         "EMBEDDING_PROVIDER": "local",
+        "CLAIM_CHECK": "lexical",
         "ATTRIBUTION_ENABLED": "false",
         "OPENAI_API_KEY": "",
         "LOG_LEVEL": "WARNING",
@@ -169,6 +170,7 @@ async def run(
         [str, CausalAttributionEngine, list[AttributionRetrieval]], Awaitable[None]
     ]
     | None = None,
+    golden: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     from unittest.mock import patch
 
@@ -184,7 +186,7 @@ async def run(
     from app.rag.retrieval.context import RetrievalResult
     from app.rag.retrieval.service import RetrievalService
 
-    golden = json.loads(GOLDEN.read_text())
+    golden = golden or json.loads(GOLDEN.read_text())
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

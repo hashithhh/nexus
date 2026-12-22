@@ -31,10 +31,3 @@ export const attributionApi = {
     }
   },
 };
-
-/** Claims the measurement layer could not ground in any retrieved chunk. */
-export function unsupportedClaims(
-  attribution: Attribution,
-): AttributionClaim[] {
-  return attribution.claims.filter((claim) => !claim.supported);
-}

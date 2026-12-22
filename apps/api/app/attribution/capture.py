@@ -80,6 +80,8 @@ class AttributionCaptureService:
                     hybrid_score=float(chunk.hybrid_score),
                     content=chunk.content,
                     document_title=chunk.document_title,
+                    page_start=metadata.get("page_start"),
+                    page_end=metadata.get("page_end"),
                 )
             )
         await self.db.flush()

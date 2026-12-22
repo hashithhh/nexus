@@ -75,17 +75,12 @@ async def revoke_family(family: str, ttl_seconds: int) -> None:
     await _set(f"{_FAMILY_PREFIX}:{family}", _REVOKED, ttl_seconds)
 
 
-async def is_refresh_token_revoked(jti: str) -> bool:
-    """True if ``jti`` was revoked or already consumed.
+async def is_family_revoked(family: str) -> bool:
+    """True if the session ``family`` belongs to was revoked.
 
     Returns False — i.e. "allow" — on any Redis failure. See the module
     docstring for why that is the right default here.
     """
-    return await _exists(f"{_KEY_PREFIX}:{jti}")
-
-
-async def is_family_revoked(family: str) -> bool:
-    """True if the session ``family`` belongs to was revoked. False if Redis is down."""
     return await _exists(f"{_FAMILY_PREFIX}:{family}")
 
 

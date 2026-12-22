@@ -35,6 +35,8 @@ os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 # which resolves to OpenAI whenever a key is present — and the line above sets
 # a fake one, so without this the suite would make real network calls.
 os.environ.setdefault("EMBEDDING_PROVIDER", "local")
+# Same for the claim check: "auto" would depend on which models are installed.
+os.environ.setdefault("CLAIM_CHECK", "lexical")
 
 import app.models  # noqa: F401  (registers all models on Base.metadata)
 from app.attribution import scheduler

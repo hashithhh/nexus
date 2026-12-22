@@ -59,6 +59,7 @@ async def run() -> dict[str, Any]:
         raise ValueError("Every probe must match an answerable golden question")
     return {
         "embedding_provider": settings.embedding_provider,
+        "claim_check": settings.claim_check,
         "support_threshold": settings.attribution_support_threshold,
         "probes_sha256": hashlib.sha256(PROBES.read_bytes()).hexdigest(),
         "golden_sha256": hashlib.sha256(quality_gate.GOLDEN.read_bytes()).hexdigest(),
@@ -71,11 +72,13 @@ async def run() -> dict[str, Any]:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--embedder", choices=("hash", "minilm"), required=True)
+    parser.add_argument("--check", choices=("lexical", "entailment"), default="lexical")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     # Configure both retrieval and scoring before importing the application.
     os.environ.update(
         EMBEDDING_PROVIDER="local" if args.embedder == "hash" else "minilm",
+        CLAIM_CHECK=args.check,
         CACHE_ENABLED="false",
         VECTOR_BACKEND="pgvector",
         RAG_RERANKER_ENABLED="false",

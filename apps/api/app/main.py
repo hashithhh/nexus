@@ -22,6 +22,7 @@ from app.api.routers import (
     jobs,
     sessions,
 )
+from app.attribution.entailment import get_entailment_model
 from app.attribution.scheduler import drain_captures
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
@@ -59,13 +60,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Explicit EMBEDDING_PROVIDER=local is unaffected and does not raise.
     try:
         build_embedding_provider()
-        if settings.rag_reranker_enabled and settings.rag_reranker_model == "minilm-onnx":
+        if settings.rag_reranker_enabled:
             from app.rag.retrieval.reranker import get_reranker
 
             get_reranker()
+        if settings.attribution_enabled and settings.job_workers:
+            get_entailment_model()
         logger.info("embedding_provider_ready")
-    except EmbeddingError as e:
-        logger.exception("embedding_provider_misconfigured", error=str(e))
+    except (EmbeddingError, ValueError) as e:
+        logger.exception("model_setup_failed", error=str(e))
         raise
 
     # Warm the Redis connection so connection errors surface early.

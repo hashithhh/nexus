@@ -12,7 +12,8 @@ The providers share one protocol. MiniLM adds optional offline semantic search.
   "automobile" score zero similarity. Never serve real retrieval from it.
 
 `build_embedding_provider()` picks between them. The default (``auto``)
-resolves to OpenAI whenever an API key is configured, because silently
+resolves to OpenAI whenever an API key is configured and to the local MiniLM
+model when that is installed, because silently
 degrading real retrieval to hash matching is the more expensive mistake — the
 failure is invisible and reads as bad answers rather than as a bad setup.
 
@@ -29,6 +30,7 @@ import math
 import re
 from collections import OrderedDict
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 import httpx
@@ -178,15 +180,21 @@ class _RetryableEmbeddingError(EmbeddingError):
 def build_embedding_provider() -> EmbeddingProvider:
     """Select an embedding provider from settings.
 
-    ``auto`` (the default) prefers OpenAI when a key is present and falls back
-    to hashing with a loud warning, so a keyless checkout still boots but
+    ``auto`` (the default) prefers OpenAI when a key is present, then the local
+    MiniLM model when it is installed, and falls back to hashing with a loud
+    warning, so a keyless checkout still boots but
     nobody mistakes it for working retrieval.
     """
     settings = get_settings()
     choice = (settings.embedding_provider or "auto").strip().lower()
 
     if choice == "auto":
-        choice = "openai" if settings.openai_api_key else "local"
+        if settings.openai_api_key:
+            choice = "openai"
+        elif (Path(settings.minilm_dir).expanduser() / "model_quantized.onnx").is_file():
+            choice = "minilm"
+        else:
+            choice = "local"
         if choice == "local":
             if settings.env in ("staging", "production"):
                 # A silent fallback here is the worst failure mode this app
@@ -197,14 +205,16 @@ def build_embedding_provider() -> EmbeddingProvider:
                 # degrade, not a deliberate keyword-only deployment.
                 raise EmbeddingError(
                     "EMBEDDING_PROVIDER=auto resolved to the non-semantic "
-                    "hash provider because OPENAI_API_KEY is not configured. "
+                    "hash provider: OPENAI_API_KEY is not configured and the "
+                    "local MiniLM model is not installed. "
                     f"Refusing to serve retrieval this way in env={settings.env!r}. "
-                    "Set OPENAI_API_KEY, or set EMBEDDING_PROVIDER=local "
+                    "Set OPENAI_API_KEY, run scripts/fetch_semantic.py, or set "
+                    "EMBEDDING_PROVIDER=local "
                     "explicitly if a keyword-only deployment is intentional."
                 )
             logger.warning(
                 "embedding_provider_degraded",
-                reason="no OPENAI_API_KEY configured",
+                reason="no OPENAI_API_KEY and no local MiniLM model",
                 effect="retrieval falls back to non-semantic hash embeddings",
             )
 

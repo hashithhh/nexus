@@ -39,8 +39,6 @@ export interface StoredMessage {
   sources?: SourceRef[];
   /** Tools executed while producing the answer (v2 stream events). */
   toolCalls?: StoredToolCall[];
-  /** Reasoning trace emitted via `thinking` events. */
-  reasoning?: string;
   /** Content-safety flag (Phase 9) — set when the response was flagged. */
   flagged?: boolean;
   flaggedCategories?: string[];

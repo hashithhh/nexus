@@ -82,7 +82,6 @@ export function ContextPanel() {
   const liveSources = useChatStore((s) => s.sources);
   const liveToolCalls = useChatStore((s) => s.toolCalls);
   const liveAgent = useChatStore((s) => s.agentName);
-  const liveThinking = useChatStore((s) => s.thinkingText);
 
   const { data: session } = useQuery({
     queryKey: qk.session(sessionId ?? "none"),
@@ -155,7 +154,7 @@ export function ContextPanel() {
               )}
             </TabsTrigger>
             <TabsTrigger value="agents" className="flex-1">
-              Agents
+              Activity
             </TabsTrigger>
           </TabsList>
         </div>
@@ -196,11 +195,6 @@ export function ContextPanel() {
                     )}
                   </div>
                 )}
-                {isStreamingHere && liveThinking && (
-                  <p className="line-clamp-6 border-l-2 border-nexus-violet/40 pl-2.5 text-[11.5px] italic leading-relaxed text-muted-foreground">
-                    {liveThinking}
-                  </p>
-                )}
                 {toolCalls.length > 0 && <ToolCardList calls={toolCalls} />}
                 {!isStreamingHere && lastRun && (
                   <div className="space-y-1 border-t pt-3 text-[11px] text-subtle">
@@ -226,8 +220,8 @@ export function ContextPanel() {
             ) : (
               <EmptyState
                 icon={Network}
-                title="No agent activity"
-                description="Live agent execution for the current response will appear here."
+                title="No activity yet"
+                description="The search step, model, duration and token count for the latest answer appear here."
               />
             )}
           </TabsContent>

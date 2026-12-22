@@ -11,6 +11,8 @@ bullet-list items intact.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -44,38 +46,66 @@ class RecursiveTextChunker:
         self.chunk_overlap = chunk_overlap
         self.separators = ["\n\n", "\n", ". ", " ", ""]
 
-    def chunk(self, text: str, metadata: dict[str, Any] | None = None) -> list[TextChunk]:
+    def chunk(
+        self,
+        text: str,
+        metadata: dict[str, Any] | None = None,
+        *,
+        page_starts: Sequence[tuple[int, int]] = (),
+    ) -> list[TextChunk]:
+        """Split ``text``. ``page_starts`` are (page number, offset in text) pairs."""
+        lead = len(text) - len(text.lstrip())
         clean_text = text.strip()
         if not clean_text:
             return []
+        pages = [number for number, _ in page_starts]
+        offsets = [offset - lead for _, offset in page_starts]
         chunks: list[TextChunk] = []
-        for section in self._split_sections(clean_text):
+
+        def add(start: int, end: int, section_meta: dict[str, Any]) -> None:
+            raw = clean_text[start:end]
+            body = raw.strip()
+            if not body:
+                return
+            start += len(raw) - len(raw.lstrip())
+            end = start + len(body)
+            meta = {**section_meta, "chunk_index": len(chunks)}
+            if pages:
+                meta["page_start"] = pages[max(bisect_right(offsets, start) - 1, 0)]
+                meta["page_end"] = pages[max(bisect_right(offsets, end - 1) - 1, 0)]
+            chunks.append(TextChunk(body, len(chunks), start, end, meta))
+
+        # Pieces are contiguous, so a chunk is always clean_text[start:end].
+        # Searching for its text instead would misplace repeated passages.
+        for start, section_end in self._section_spans(clean_text):
+            section = clean_text[start:section_end]
             section_meta = dict(metadata or {})
             header = self._section_header(section)
             if header:
                 section_meta["section"] = header
-            pieces = self._split_recursive(section, self.separators)
-            buffer = ""
-            for piece in pieces:
-                candidate = piece if not buffer else f"{buffer}{piece}"
-                if len(candidate) <= self.chunk_size:
-                    buffer = candidate
-                    continue
-                if buffer:
-                    chunks.append(self._make_chunk(clean_text, buffer, len(chunks), section_meta))
-                    buffer = self._overlap_tail(buffer) + piece
-                while len(buffer) > self.chunk_size:
-                    head = buffer[: self.chunk_size]
-                    chunks.append(self._make_chunk(clean_text, head, len(chunks), section_meta))
-                    buffer = self._overlap_tail(head) + buffer[self.chunk_size :]
-            if buffer.strip():
-                chunks.append(self._make_chunk(clean_text, buffer, len(chunks), section_meta))
+            end = start
+            for piece in self._split_recursive(section, self.separators):
+                piece_end = end + len(piece)
+                if end > start and piece_end - start > self.chunk_size:
+                    add(start, end, section_meta)
+                    start = self._overlap_start(clean_text, start, end)
+                end = piece_end
+                while end - start > self.chunk_size:
+                    cut = start + self.chunk_size
+                    add(start, cut, section_meta)
+                    start = self._overlap_start(clean_text, start, cut)
+            add(start, end, section_meta)
         return chunks
 
-    def _split_sections(self, text: str) -> list[str]:
-        """Split at section boundaries so chunks never straddle two sections."""
-        parts = [part for part in _SECTION_BOUNDARY.split(text) if part.strip()]
-        return parts or [text]
+    def _section_spans(self, text: str) -> list[tuple[int, int]]:
+        """Section boundaries, so chunks never straddle two sections."""
+        spans: list[tuple[int, int]] = []
+        start = 0
+        for boundary in _SECTION_BOUNDARY.finditer(text):
+            spans.append((start, boundary.start()))
+            start = boundary.end()
+        spans.append((start, len(text)))
+        return [(a, b) for a, b in spans if text[a:b].strip()]
 
     def _section_header(self, section: str) -> str | None:
         first = section.strip().splitlines()[0].strip()
@@ -104,26 +134,14 @@ class RecursiveTextChunker:
                 output.append(piece)
         return output
 
-    def _overlap_tail(self, text: str) -> str:
+    def _overlap_start(self, text: str, start: int, end: int) -> int:
+        """Where the next chunk begins so that it repeats the end of this one."""
         if self.chunk_overlap == 0:
-            return ""
-        tail = text[-self.chunk_overlap :]
-        if len(text) > self.chunk_overlap and tail[:1].strip() and " " in tail:
+            return end
+        begin = max(end - self.chunk_overlap, start)
+        if begin > start and text[begin : begin + 1].strip():
             # Never start the overlap mid-word: advance to the next boundary.
-            tail = tail[tail.index(" ") + 1 :]
-        return tail
-
-    def _make_chunk(
-        self, full_text: str, chunk_text: str, index: int, metadata: dict[str, Any] | None
-    ) -> TextChunk:
-        stripped = chunk_text.strip()
-        start = full_text.find(stripped)
-        if start < 0:
-            start = 0
-        return TextChunk(
-            text=stripped,
-            index=index,
-            start_char=start,
-            end_char=start + len(stripped),
-            metadata={**(metadata or {}), "chunk_index": index},
-        )
+            space = text.find(" ", begin, end)
+            if space != -1:
+                begin = space + 1
+        return begin

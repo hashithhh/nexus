@@ -70,13 +70,6 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
-def reset_engine() -> None:
-    """Test helper: reset the cached engine/session factory."""
-    global _engine, _session_factory
-    _engine = None
-    _session_factory = None
-
-
 async def dispose_engine() -> None:
     global _engine, _session_factory
     _session_factory = None

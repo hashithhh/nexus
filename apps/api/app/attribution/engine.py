@@ -15,6 +15,10 @@ in the retrieved set scores near zero however similar it looks, because the
 claim survives its removal. Sufficiency keeps genuinely-redundant-but-real
 evidence from being erased entirely.
 
+That says where a claim came from, not whether it is true to its source. The
+verdict is a separate question, answered by :mod:`app.attribution.entailment`
+when its model is installed and by ``support`` against a threshold otherwise.
+
 ``support`` blends IDF-weighted term coverage (IDF computed over the retrieved
 set, so boilerplate shared by every chunk carries little weight) with the
 maximum embedding similarity in the set. Both are deterministic, so a run can
@@ -25,15 +29,19 @@ Runs off the request path — see :mod:`app.attribution.scheduler`.
 
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
+from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attribution.claims import Claim, ClaimDecomposer
+from app.attribution.entailment import Judgement, get_entailment_model
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.models.attribution import (
@@ -149,8 +157,13 @@ class ScoredClaim:
 
     claim: Claim
     support: float
-    supported: bool
+    judgement: Judgement
+    checked_by: Literal["entailment", "lexical"] = "lexical"
     contributions: list[ChunkContribution] = field(default_factory=list)
+
+    @property
+    def supported(self) -> bool:
+        return self.judgement.verdict == "supported"
 
 
 class CausalScorer:
@@ -304,13 +317,14 @@ class CausalAttributionEngine:
         )
 
         scored = await self.score(run.answer, list(retrievals))
-        await self.persist(run, scored)
+        await self.persist(run, scored, list(retrievals))
         return scored
 
     async def score(self, answer: str, retrievals: list[AttributionRetrieval]) -> list[ScoredClaim]:
         """Score detached inputs without holding a database connection."""
         settings = get_settings()
         claims = self.decomposer.decompose(answer)
+        model = get_entailment_model() if claims and retrievals else None
         scored_claims: list[ScoredClaim] = []
 
         if claims and retrievals:
@@ -335,26 +349,51 @@ class CausalAttributionEngine:
                     if causal >= settings.attribution_edge_min_causal_score
                 ]
                 contributions.sort(key=lambda c: c.causal_score, reverse=True)
+                # One wrong figure makes the claim wrong, however much of the
+                # rest matches, so every number must appear in the passages.
+                numbers_ok = scorer.numbers_found(claim_terms) == 1.0
+                if model is None:
+                    judgement = Judgement(
+                        "supported"
+                        if support >= settings.attribution_support_threshold and numbers_ok
+                        else "not_found",
+                        support,
+                    )
+                else:
+                    judgement = await asyncio.to_thread(
+                        model.judge,
+                        claim.text,
+                        [r.content for r in retrievals],
+                        partial(_overlap, claim_terms),
+                    )
+                    if judgement.verdict == "supported" and not numbers_ok:
+                        judgement = Judgement("not_found", 0.0)
                 scored_claims.append(
                     ScoredClaim(
                         claim=claim,
                         support=support,
-                        # One wrong figure makes the claim wrong, however much
-                        # of the rest matches, so every number must appear.
-                        supported=support >= settings.attribution_support_threshold
-                        and scorer.numbers_found(claim_terms) == 1.0,
+                        judgement=judgement,
+                        checked_by="lexical" if model is None else "entailment",
                         contributions=contributions,
                     )
                 )
         else:
             scored_claims = [
-                ScoredClaim(claim=claim, support=0.0, supported=False) for claim in claims
+                ScoredClaim(claim=claim, support=0.0, judgement=Judgement("not_found", 0.0))
+                for claim in claims
             ]
 
         return scored_claims
 
-    async def persist(self, run: AttributionRun, scored_claims: list[ScoredClaim]) -> None:
+    async def persist(
+        self,
+        run: AttributionRun,
+        scored_claims: list[ScoredClaim],
+        retrievals: list[AttributionRetrieval],
+    ) -> None:
+        """Store the claims. ``retrievals`` is the list they were scored against."""
         for scored in scored_claims:
+            judgement = scored.judgement
             row = AttributionClaim(
                 run_id=run.id,
                 claim_index=scored.claim.index,
@@ -363,6 +402,13 @@ class CausalAttributionEngine:
                 char_end=scored.claim.char_end,
                 support_score=scored.support,
                 supported=scored.supported,
+                verdict=judgement.verdict,
+                checked_by=scored.checked_by,
+                confidence=judgement.confidence,
+                evidence=judgement.evidence,
+                evidence_retrieval_id=None
+                if judgement.passage is None
+                else retrievals[judgement.passage].id,
             )
             self.db.add(row)
             await self.db.flush()
@@ -387,7 +433,14 @@ class CausalAttributionEngine:
             run_id=str(run.id),
             claims=len(scored_claims),
             unsupported=sum(1 for s in scored_claims if not s.supported),
+            contradicted=sum(1 for s in scored_claims if s.judgement.verdict == "contradicted"),
         )
+
+
+def _overlap(claim_terms: set[str], text: str) -> float:
+    """Share of the claim's words and numbers that appear in ``text``."""
+    plain = {term for term in claim_terms if not term.startswith("@")}
+    return len(plain & CausalScorer._terms(text)) / len(plain) if plain else 0.0
 
 
 def _cosine(left: list[float], right: list[float]) -> float:

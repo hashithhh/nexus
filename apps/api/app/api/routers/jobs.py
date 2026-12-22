@@ -74,6 +74,7 @@ async def queue_document(
             fingerprint=checksum,
             payload={
                 "text": extracted.text,
+                "page_starts": extracted.page_starts,
                 "metadata": extracted.metadata,
                 "checksum": checksum,
                 "filename": filename,

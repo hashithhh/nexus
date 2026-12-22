@@ -345,6 +345,8 @@ class BaseAgent:
                             "chunk_id": str(chunk.source_id) if chunk.source_id else None,
                             "document_id": str(document_id) if document_id else None,
                             "filename": chunk.document_title,
+                            "page_start": chunk.metadata.get("page_start"),
+                            "page_end": chunk.metadata.get("page_end"),
                             "text": chunk.content[:280],
                             "score": round(chunk.hybrid_score, 4),
                         }

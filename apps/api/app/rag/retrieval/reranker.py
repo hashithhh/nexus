@@ -1,18 +1,11 @@
 """Rerankers for the retrieval pipeline.
 
-Three implementations behind one interface:
+* ``OnnxReranker`` scores (query, chunk) pairs with the pinned local MiniLM
+  cross-encoder. Enabled by ``settings.rag_reranker_enabled``.
+* :class:`LexicalReranker` needs no model: term coverage plus a bigram-order
+  bonus. It is the default.
 
-* OnnxReranker uses the pinned local MiniLM cross-encoder.
-* :class:`CrossEncoderReranker` — scores (query, chunk) pairs with a cross
-  encoder (``BAAI/bge-reranker-large`` by default). Requires the optional
-  ``sentence-transformers`` package and is enabled via
-  ``settings.rag_reranker_enabled``.
-* :class:`LexicalReranker` — dependency-free fallback: term coverage +
-  bigram-order bonus. Used whenever the cross encoder is disabled or its
-  import/model load fails, so retrieval never hard-depends on torch.
-
-``get_reranker()`` picks the right one from settings and caches it (the cross
-encoder loads a large model — it must be created once per process).
+``get_reranker()`` picks one from settings and caches it for the process.
 """
 
 from __future__ import annotations
@@ -24,9 +17,6 @@ from threading import Lock
 from typing import Protocol
 
 from app.core.config import get_settings
-from app.core.logging import get_logger
-
-logger = get_logger(__name__)
 
 
 class Reranker(Protocol):
@@ -58,21 +48,6 @@ class LexicalReranker:
         return scores
 
 
-class CrossEncoderReranker:
-    """sentence-transformers CrossEncoder wrapper (optional dependency)."""
-
-    def __init__(self, model_name: str) -> None:
-        from sentence_transformers import CrossEncoder  # deferred heavy import
-
-        self._model = CrossEncoder(model_name)
-
-    def score(self, query: str, texts: list[str]) -> list[float]:
-        if not texts:
-            return []
-        raw = self._model.predict([(query, text) for text in texts])
-        return [float(s) for s in raw]
-
-
 _cached_reranker: Reranker | None = None
 
 
@@ -85,26 +60,18 @@ def get_reranker() -> Reranker:
 
 
 def _load() -> Reranker:
-    """Reranker from settings; cross encoder when enabled and importable."""
+    """Reranker from settings."""
     global _cached_reranker
     if _cached_reranker is not None:
         return _cached_reranker
 
     settings = get_settings()
-    if settings.rag_reranker_enabled and settings.rag_reranker_model == "minilm-onnx":
+    if settings.rag_reranker_enabled:
         from app.rag.retrieval.onnx_ranker import OnnxReranker
 
         _cached_reranker = OnnxReranker(Path(settings.minilm_dir).expanduser() / "ranker")
-        return _cached_reranker
-    if settings.rag_reranker_enabled:
-        try:
-            _cached_reranker = CrossEncoderReranker(settings.rag_reranker_model)
-            logger.info("reranker_loaded", model=settings.rag_reranker_model)
-            return _cached_reranker
-        except Exception as e:  # missing package, download failure, OOM …
-            logger.warning("reranker_unavailable_falling_back", error=str(e))
-
-    _cached_reranker = LexicalReranker()
+    else:
+        _cached_reranker = LexicalReranker()
     return _cached_reranker
 
 

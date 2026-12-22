@@ -137,17 +137,10 @@ export function useAgentStream() {
                   .getState()
                   .setRunAgent(runId, event.agent_name, event.model_used);
                 break;
-              case "agent_update":
-                chat.setStatusMessage(event.message);
-                break;
               case "agent_finish":
-                chat.setStatusMessage(undefined);
                 if (event.token_count !== undefined) {
                   tokenCount = event.token_count;
                 }
-                break;
-              case "thinking":
-                chat.appendThinking(event.text);
                 break;
               case "tool_call":
                 chat.startToolCall({
@@ -225,7 +218,6 @@ export function useAgentStream() {
               }),
             )
           : undefined,
-        reasoning: finalState.thinkingText || undefined,
         // Only a completed turn has attribution measured against it.
         serverMessageId:
           streamErrored || interrupted ? undefined : serverMessageId,

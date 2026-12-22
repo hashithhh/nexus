@@ -22,8 +22,6 @@ interface ChatStreamState {
   sessionId: string | null;
   isStreaming: boolean;
   streamText: string;
-  thinkingText: string;
-  statusMessage?: string;
   agentName?: string;
   modelUsed?: string;
   toolCalls: ActiveToolCall[];
@@ -34,9 +32,7 @@ interface ChatStreamState {
 
   start: (sessionId: string) => void;
   setMeta: (meta: { agent_name: string; model_used?: string }) => void;
-  setStatusMessage: (message?: string) => void;
   appendDelta: (text: string) => void;
-  appendThinking: (text: string) => void;
   setModeration: (moderation: { action: "flagged" | "blocked"; categories: string[] }) => void;
   startToolCall: (call: {
     id?: string;
@@ -59,8 +55,6 @@ const initial = {
   sessionId: null,
   isStreaming: false,
   streamText: "",
-  thinkingText: "",
-  statusMessage: undefined,
   agentName: undefined,
   modelUsed: undefined,
   toolCalls: [] as ActiveToolCall[],
@@ -77,13 +71,8 @@ export const useChatStore = create<ChatStreamState>((set) => ({
   setMeta: (meta) =>
     set({ agentName: meta.agent_name, modelUsed: meta.model_used }),
 
-  setStatusMessage: (message) => set({ statusMessage: message }),
-
   appendDelta: (text) =>
     set((state) => ({ streamText: state.streamText + text })),
-
-  appendThinking: (text) =>
-    set((state) => ({ thinkingText: state.thinkingText + text })),
 
   setModeration: (moderation) =>
     set({ flagged: true, flaggedCategories: moderation.categories }),

@@ -19,7 +19,6 @@ import pytest_asyncio
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.core.exceptions import NotFoundError
 from app.models.rag import Chunk
 from app.models.user import User
 from app.rag.retrieval.service import RetrievalService
@@ -130,40 +129,3 @@ async def test_a_null_filter_value_matches_a_missing_key(session: AsyncSession) 
     plain = await _ingest(service, owner, {"project": "zephyr"})
 
     assert await _search(service, owner, {"reviewer": None}) == {plain}
-
-
-@pytest.mark.asyncio
-async def test_similar_chunks_stay_inside_the_owners_documents(session: AsyncSession) -> None:
-    service = RetrievalService(session)
-    mine, theirs = await _user(session), await _user(session)
-    await _ingest(service, mine, {"n": 1})
-    await _ingest(service, mine, {"n": 2})
-    foreign = await _ingest(service, theirs, {"n": 3})
-    start = (
-        (
-            await session.execute(
-                select(Chunk.id).join(Chunk.document).where(Chunk.document.has(owner_id=mine))
-            )
-        )
-        .scalars()
-        .first()
-    )
-    assert start is not None
-
-    similar = await service.get_similar_chunks(chunk_id=start, owner_id=mine, limit=10)
-
-    assert similar and foreign not in {r.document_id for r in similar}
-    assert start not in {r.chunk_id for r in similar}
-
-
-@pytest.mark.asyncio
-async def test_another_owners_chunk_reads_as_missing(session: AsyncSession) -> None:
-    service = RetrievalService(session)
-    mine, theirs = await _user(session), await _user(session)
-    foreign = await _ingest(service, theirs, {})
-    chunk_id = (
-        await session.execute(select(Chunk.id).where(Chunk.document_id == foreign))
-    ).scalar_one()
-
-    with pytest.raises(NotFoundError):
-        await service.get_similar_chunks(chunk_id=chunk_id, owner_id=mine)

@@ -16,6 +16,8 @@ from app.core.pii import redact_pii
 class ExtractedDocument:
     text: str
     metadata: dict[str, Any] = field(default_factory=dict)
+    # (page number, offset in text) for each PDF page that has text.
+    page_starts: list[tuple[int, int]] = field(default_factory=list)
 
 
 class DocumentTextExtractor:
@@ -38,27 +40,44 @@ class DocumentTextExtractor:
         if suffix not in self.supported_extensions:
             raise ValidationError("Unsupported document type", filename=filename)
         if suffix == ".pdf":
-            text, metadata = self._extract_pdf(content)
+            pages = self._extract_pdf(content)
+            page_count = len(pages)
         else:
-            text = content.decode("utf-8", errors="replace")
-            metadata = {"page_count": None}
-        cleaned = self.clean_text(text)
-        combined_metadata = {
-            **metadata,
+            pages = [content.decode("utf-8", errors="replace")]
+            page_count = None
+        metadata: dict[str, Any] = {
+            "page_count": page_count,
             "filename": filename,
             "content_type": content_type or "application/octet-stream",
             "extension": suffix,
         }
-        if self._redact_pii:
-            redaction = redact_pii(cleaned)
-            if redaction.count:
+        # Clean and redact page by page. Both change the length of the text, so
+        # page offsets are only correct when taken afterwards.
+        text = ""
+        page_starts: list[tuple[int, int]] = []
+        categories: list[str] = []
+        redactions = 0
+        for number, page in enumerate(pages, start=1):
+            cleaned = self.clean_text(page)
+            if self._redact_pii:
+                redaction = redact_pii(cleaned)
                 cleaned = redaction.text
-                combined_metadata["pii_redacted"] = True
-                combined_metadata["pii_categories"] = redaction.categories
-                combined_metadata["pii_redaction_count"] = redaction.count
-        return ExtractedDocument(text=cleaned, metadata=combined_metadata)
+                redactions += redaction.count
+                categories.extend(c for c in redaction.categories if c not in categories)
+            if not cleaned:
+                continue
+            if text:
+                text += "\n\n"
+            if page_count is not None:
+                page_starts.append((number, len(text)))
+            text += cleaned
+        if redactions:
+            metadata["pii_redacted"] = True
+            metadata["pii_categories"] = categories
+            metadata["pii_redaction_count"] = redactions
+        return ExtractedDocument(text=text, metadata=metadata, page_starts=page_starts)
 
-    def _extract_pdf(self, content: bytes) -> tuple[str, dict[str, Any]]:
+    def _extract_pdf(self, content: bytes) -> list[str]:
         try:
             from pypdf import PdfReader
         except ImportError as e:  # pragma: no cover
@@ -67,11 +86,9 @@ class DocumentTextExtractor:
         from io import BytesIO
 
         try:
-            reader = PdfReader(BytesIO(content))
-            pages = [page.extract_text() or "" for page in reader.pages]
+            return [page.extract_text() or "" for page in PdfReader(BytesIO(content)).pages]
         except Exception as exc:
             raise ValidationError("Could not read PDF. Upload a valid, unlocked PDF.") from exc
-        return "\n\n".join(pages), {"page_count": len(reader.pages)}
 
     def clean_text(self, text: str) -> str:
         text = text.replace("\x00", " ")

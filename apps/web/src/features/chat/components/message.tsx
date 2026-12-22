@@ -17,7 +17,6 @@ import { GroundedAnswer } from "@/features/chat/components/grounded-answer";
 import { Markdown } from "@/features/chat/components/markdown";
 import { attributionApi } from "@/lib/attribution-api";
 import { qk } from "@/lib/query-keys";
-import { ReasoningDisclosure } from "@/features/chat/components/reasoning";
 import { SourceCards } from "@/features/chat/components/sources";
 import { ToolCardList } from "@/features/chat/components/tool-card";
 import type { SourceRef } from "@/lib/api-client";
@@ -110,10 +109,6 @@ function MessageImpl({
                 </Tooltip>
               )}
             </div>
-          )}
-
-          {message.reasoning && (
-            <ReasoningDisclosure text={message.reasoning} />
           )}
 
           {message.toolCalls && message.toolCalls.length > 0 && (

@@ -35,8 +35,6 @@ class Settings(BaseSettings):
     env: Literal["development", "staging", "production", "test"] = "development"
     log_level: str = "INFO"
     app_name: str = "Research Platform API"
-    api_host: str = "0.0.0.0"
-    api_port: int = 8000
     api_v1_prefix: str = "/api/v1"
     # Stored as a comma-separated string so pydantic-settings never tries to
     # JSON-parse it. Use `cors_origins_list` to get the split list.
@@ -87,9 +85,10 @@ class Settings(BaseSettings):
     stream_replay_seconds: int = Field(default=0, ge=0, le=300)
 
     # --- RAG / Embeddings ---
-    # auto → OpenAI when OPENAI_API_KEY is set, else the offline hash provider
-    # (which has no semantic content — see rag/embeddings/service.py).
-    # Force one with "openai" or "local".
+    # auto → OpenAI when OPENAI_API_KEY is set, else MiniLM when its files are in
+    # minilm_dir, else the offline hash provider (which has no semantic content
+    # — see rag/embeddings/service.py). Force one with "openai", "minilm" or
+    # "local".
     embedding_provider: str = "auto"
     minilm_dir: str = "~/.cache/nexus/minilm"
     embedding_model: str = "text-embedding-3-small"
@@ -122,14 +121,10 @@ class Settings(BaseSettings):
     # coherent across chunk boundaries.
     rag_chunk_overlap: int = 500
     # Compression: token budget for compressed document chunks in the read path.
-    rag_compression_token_budget: int = 300
-    # Cross-encoder reranking (optional heavyweight dependency). When disabled
-    # or the package/model is unavailable, a lexical reranker is used instead.
+    rag_compression_token_budget: int = 1200
+    # Rerank with the local ONNX cross-encoder (scripts/fetch_semantic.py
+    # downloads it). When off, a dependency-free lexical reranker is used.
     rag_reranker_enabled: bool = False
-    rag_reranker_model: str = "BAAI/bge-reranker-large"
-    # Minimum evidence to keep a retrieved chunk: below this vector similarity
-    # AND with no keyword hits, a chunk is treated as noise and dropped.
-    rag_min_vector_score: float = 0.15
     # Absolute relevance floor. Unlike the rank-normalised fusion score, this
     # is measured against the query itself, so it means the same thing whether
     # a search returned two candidates or two hundred. A chunk clearing no
@@ -137,7 +132,7 @@ class Settings(BaseSettings):
     # returns nothing rather than handing the model irrelevant text to cite.
     rag_min_relevance: float = 0.28
     # Hard cap on document context injected into prompts (~4 chars/token).
-    rag_context_token_budget: int = 600
+    rag_context_token_budget: int = 1500
 
     # --- Attribution (Phase 6) ---
     # Causal attribution runs entirely off the request path. When disabled, the
@@ -149,8 +144,11 @@ class Settings(BaseSettings):
     attribution_enabled: bool = True
     attribution_concurrency: int = Field(default=2, ge=1)
     attribution_max_pending: int = Field(default=128, ge=1)
-    # A claim scoring below this support is treated as ungrounded by the
-    # retrieved set — the hallucination signal surfaced to callers.
+    # How a claim is checked against its passages. "entailment" reads for meaning
+    # with a local model (app/attribution/entailment.py); "lexical" compares
+    # words and numbers; "auto" uses the model when it is installed.
+    claim_check: Literal["auto", "entailment", "lexical"] = "auto"
+    # Lexical check only: below this support a claim counts as not found.
     attribution_support_threshold: float = 0.35
     # Edges below this causal score are noise and are not persisted.
     attribution_edge_min_causal_score: float = 0.05
@@ -199,10 +197,6 @@ class Settings(BaseSettings):
     def cors_origins_list(self) -> list[str]:
         """CORS origins split from the comma-separated string."""
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
-
-    @property
-    def is_test(self) -> bool:
-        return self.env == "test"
 
     @property
     def is_prod(self) -> bool:

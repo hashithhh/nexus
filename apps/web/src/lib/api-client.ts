@@ -239,23 +239,16 @@ export interface TokenUsage {
   total_tokens?: number;
 }
 
-/**
- * Normalized agent stream events. The parser accepts both today's backend
- * protocol (meta / delta / error / done) and the structured v2 protocol
- * (message_delta, agent_start/update/finish, tool_call, tool_result,
- * thinking, citation, source) — older backends simply emit fewer kinds.
- */
+/** Normalized agent stream events. The wire format is docs/SSE_PROTOCOL.md. */
 export type AgentStreamEvent =
   | { type: "delta"; text: string }
   | { type: "agent_start"; agent_name: string; model_used?: string }
-  | { type: "agent_update"; agent_name?: string; message?: string }
   | {
       type: "agent_finish";
       agent_name?: string;
       duration_ms?: number;
       token_count?: number;
     }
-  | { type: "thinking"; text: string }
   | {
       type: "tool_call";
       id?: string;
@@ -293,33 +286,19 @@ export interface StreamEventMeta {
 type RawEvent = Record<string, unknown>;
 
 const text = (raw: RawEvent): string =>
-  typeof raw.text === "string"
-    ? raw.text
-    : typeof raw.content === "string"
-      ? raw.content
-      : "";
+  typeof raw.text === "string" ? raw.text : "";
 
 /** Maps a wire event (name + JSON payload) to a normalized event, or null. */
 function normalizeEvent(name: string, raw: RawEvent): AgentStreamEvent | null {
   switch (name) {
     case "delta":
-    case "message_delta":
       return { type: "delta", text: text(raw) };
-    case "meta":
     case "agent_start":
       return {
         type: "agent_start",
         agent_name: String(raw.agent_name ?? "Agent"),
         model_used:
           typeof raw.model_used === "string" ? raw.model_used : undefined,
-      };
-    case "agent_update":
-    case "context_update":
-      return {
-        type: "agent_update",
-        agent_name:
-          typeof raw.agent_name === "string" ? raw.agent_name : undefined,
-        message: typeof raw.message === "string" ? raw.message : text(raw),
       };
     case "agent_finish":
     case "telemetry":
@@ -332,9 +311,6 @@ function normalizeEvent(name: string, raw: RawEvent): AgentStreamEvent | null {
         token_count:
           typeof raw.token_count === "number" ? raw.token_count : undefined,
       };
-    case "thinking":
-    case "reasoning":
-      return { type: "thinking", text: text(raw) };
     case "tool_call":
       return {
         type: "tool_call",
@@ -354,7 +330,6 @@ function normalizeEvent(name: string, raw: RawEvent): AgentStreamEvent | null {
         duration_ms:
           typeof raw.duration_ms === "number" ? raw.duration_ms : undefined,
       };
-    case "source":
     case "citation": {
       const source = (raw.source ?? raw) as SourceRef;
       return { type: "source", source };

@@ -166,7 +166,12 @@ async def _execute(db: AsyncSession, claim: Claim) -> None:
             owner_id=job.owner_id,
             checksum=data["checksum"],
             metadata={"size": data["size"]},
-            extracted=ExtractedDocument(text=data["text"], metadata=data["metadata"]),
+            extracted=ExtractedDocument(
+                text=data["text"],
+                metadata=data["metadata"],
+                # Absent from jobs queued before page numbers were recorded.
+                page_starts=[(page, offset) for page, offset in data.get("page_starts", [])],
+            ),
         )
         document_id = document.id
     else:
@@ -177,7 +182,7 @@ async def _execute(db: AsyncSession, claim: Claim) -> None:
         await db.rollback()
         return
     if run is not None:
-        await engine.persist(run, scores)
+        await engine.persist(run, scores, rows)
     locked.document_id = document_id
     await stop_job(db, locked, "completed")
     await db.commit()

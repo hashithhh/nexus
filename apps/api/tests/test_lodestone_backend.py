@@ -175,7 +175,7 @@ async def test_owner_filter_grows_the_request_until_enough_survive(
 
 
 @pytest.mark.asyncio
-async def test_metadata_filter_and_exclude(db_session, lodestone) -> None:
+async def test_metadata_filter(db_session, lodestone) -> None:
     owner = uuid.uuid4()
     service = RetrievalService(db_session, lodestone=lodestone)
     await _ingest(service, owner, TOPICS[:4], project="alpha")
@@ -185,10 +185,6 @@ async def test_metadata_filter_and_exclude(db_session, lodestone) -> None:
         query="solar", limit=8, owner_id=owner, metadata_filter={"project": "beta"}
     )
     assert got and all(r.metadata["project"] == "beta" for r in got)
-
-    first = got[0].chunk_id
-    similar = await service.get_similar_chunks(chunk_id=first, owner_id=owner, limit=8)
-    assert first not in {r.chunk_id for r in similar}
 
 
 @pytest.mark.asyncio

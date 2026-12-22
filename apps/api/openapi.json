@@ -145,9 +145,40 @@
             "title": "Char Start",
             "type": "integer"
           },
+          "checked_by": {
+            "description": "'entailment' reads for meaning; 'lexical' only compares words and numbers",
+            "enum": [
+              "entailment",
+              "lexical"
+            ],
+            "title": "Checked By",
+            "type": "string"
+          },
           "claim_index": {
             "title": "Claim Index",
             "type": "integer"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Source text that supports or contradicts the claim"
           },
           "sources": {
             "items": {
@@ -161,12 +192,21 @@
             "type": "number"
           },
           "supported": {
-            "description": "False means no retrieved chunk backs this claim",
+            "description": "True when the verdict is 'supported'",
             "title": "Supported",
             "type": "boolean"
           },
           "text": {
             "title": "Text",
+            "type": "string"
+          },
+          "verdict": {
+            "enum": [
+              "supported",
+              "contradicted",
+              "not_found"
+            ],
+            "title": "Verdict",
             "type": "string"
           }
         },
@@ -177,6 +217,10 @@
           "char_end",
           "support_score",
           "supported",
+          "verdict",
+          "checked_by",
+          "confidence",
+          "evidence",
           "sources"
         ],
         "title": "AttributionClaimOut",
@@ -208,6 +252,11 @@
             ],
             "title": "Completed At"
           },
+          "contradicted_claim_count": {
+            "default": 0,
+            "title": "Contradicted Claim Count",
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -237,6 +286,7 @@
           },
           "unsupported_claim_count": {
             "default": 0,
+            "description": "Claims that are contradicted or not found",
             "title": "Unsupported Claim Count",
             "type": "integer"
           }
@@ -251,7 +301,8 @@
           "created_at",
           "completed_at",
           "claims",
-          "unsupported_claim_count"
+          "unsupported_claim_count",
+          "contradicted_claim_count"
         ],
         "title": "AttributionResponse",
         "type": "object"
@@ -308,6 +359,29 @@
             "title": "Necessity",
             "type": "number"
           },
+          "page_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page End"
+          },
+          "page_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "First PDF page of the chunk",
+            "title": "Page Start"
+          },
           "rank": {
             "description": "0 = strongest cause for this claim",
             "title": "Rank",
@@ -329,6 +403,8 @@
           "chunk_id",
           "document_id",
           "filename",
+          "page_start",
+          "page_end",
           "excerpt",
           "rank",
           "causal_score",
@@ -462,6 +538,82 @@
           "chunk_metadata"
         ],
         "title": "ChunkRead",
+        "type": "object"
+      },
+      "ClaimEvidence": {
+        "description": "The source text a verdict rests on.",
+        "properties": {
+          "chunk_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Id"
+          },
+          "document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Id"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "page_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page End"
+          },
+          "page_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Start"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "filename",
+          "document_id",
+          "chunk_id",
+          "page_start",
+          "page_end"
+        ],
+        "title": "ClaimEvidence",
         "type": "object"
       },
       "DocumentListItem": {

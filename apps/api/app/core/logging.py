@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import sys
-from types import TracebackType
 from typing import Any, cast
 
 import structlog
@@ -71,21 +70,3 @@ def get_logger(name: str | None = None) -> structlog.stdlib.BoundLogger:
 def bind_request_context(request_id: str, **extras: Any) -> None:
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(request_id=request_id, **extras)
-
-
-def log_exception(
-    logger: structlog.stdlib.BoundLogger,
-    exc: BaseException,
-    *,
-    exc_type: type[BaseException] | None = None,
-    exc_value: BaseException | None = None,
-    traceback: TracebackType | None = None,
-    **context: Any,
-) -> None:
-    """Helper to log an exception with structured context."""
-    logger.error(
-        "unhandled_exception",
-        error=str(exc),
-        error_type=type(exc).__name__,
-        **context,
-    )

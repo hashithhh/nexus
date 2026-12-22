@@ -103,7 +103,9 @@ class RetrievalService:
             doc_metadata=combined_metadata,
             text_preview=extracted.text[:500],
         )
-        chunks = self.chunker.chunk(extracted.text, combined_metadata)
+        chunks = self.chunker.chunk(
+            extracted.text, combined_metadata, page_starts=extracted.page_starts
+        )
         document.chunks = [
             Chunk(
                 chunk_index=chunk.index,
@@ -225,32 +227,6 @@ class RetrievalService:
         query_vector = await self.embedding_service.embed_query(query)
         return await self._search(query_vector, limit, metadata_filter, owner_id=owner_id)
 
-    async def get_similar_chunks(
-        self,
-        *,
-        chunk_id: uuid.UUID,
-        owner_id: uuid.UUID,
-        limit: int = 5,
-        metadata_filter: dict[str, Any] | None = None,
-    ) -> list[SearchResult]:
-        """Chunks of ``owner_id``'s documents nearest to one of their own chunks.
-
-        A chunk the owner does not have reads as missing, so ids from other
-        accounts are neither searchable nor distinguishable from absent ones.
-        """
-        result = await self.db.execute(
-            select(Embedding)
-            .join(Chunk, Chunk.id == Embedding.chunk_id)
-            .join(Document, Document.id == Chunk.document_id)
-            .where(Embedding.chunk_id == chunk_id, Document.owner_id == owner_id)
-        )
-        embedding = result.scalar_one_or_none()
-        if embedding is None:
-            raise NotFoundError("Chunk embedding not found", chunk_id=str(chunk_id))
-        return await self._search(
-            embedding.embedding, limit, metadata_filter, owner_id=owner_id, exclude=chunk_id
-        )
-
     async def _search(
         self,
         query_vector: list[float],
@@ -258,26 +234,22 @@ class RetrievalService:
         metadata_filter: dict[str, Any] | None,
         *,
         owner_id: uuid.UUID,
-        exclude: uuid.UUID | None = None,
     ) -> list[SearchResult]:
         if self.lodestone is not None:
             return await self._search_lodestone(
-                query_vector, limit, metadata_filter, exclude, owner_id=owner_id
+                query_vector, limit, metadata_filter, owner_id=owner_id
             )
         if self.db.bind and self.db.bind.dialect.name == "postgresql":
             return await self._search_postgres(
-                query_vector, limit, metadata_filter, exclude, owner_id=owner_id
+                query_vector, limit, metadata_filter, owner_id=owner_id
             )
-        return await self._search_python(
-            query_vector, limit, metadata_filter, exclude, owner_id=owner_id
-        )
+        return await self._search_python(query_vector, limit, metadata_filter, owner_id=owner_id)
 
     async def _search_postgres(
         self,
         query_vector: list[float],
         limit: int,
         metadata_filter: dict[str, Any] | None,
-        exclude: uuid.UUID | None = None,
         *,
         owner_id: uuid.UUID,
     ) -> list[SearchResult]:
@@ -287,9 +259,6 @@ class RetrievalService:
             "limit": limit,
             "owner_id": owner_id,
         }
-        if exclude is not None:
-            where.append("c.id != :exclude_chunk_id")
-            params["exclude_chunk_id"] = exclude
         # Same semantics as _matches_metadata: merge, then equality per key.
         # A missing key compares as JSON null, as dict.get() returns None.
         for i, (key, value) in enumerate((metadata_filter or {}).items()):
@@ -334,7 +303,6 @@ class RetrievalService:
         query_vector: list[float],
         limit: int,
         metadata_filter: dict[str, Any] | None,
-        exclude: uuid.UUID | None = None,
         *,
         owner_id: uuid.UUID,
     ) -> list[SearchResult]:
@@ -347,8 +315,6 @@ class RetrievalService:
         result = await self.db.execute(stmt)
         scored: list[SearchResult] = []
         for embedding, chunk, document in result.all():
-            if exclude is not None and chunk.id == exclude:
-                continue
             metadata = {**(document.doc_metadata or {}), **(chunk.chunk_metadata or {})}
             if metadata_filter and not self._matches_metadata(metadata, metadata_filter):
                 continue
@@ -369,15 +335,12 @@ class RetrievalService:
         query_vector: list[float],
         limit: int,
         metadata_filter: dict[str, Any] | None,
-        exclude: uuid.UUID | None = None,
         *,
         owner_id: uuid.UUID,
     ) -> list[SearchResult]:
         """Same filters as the pgvector path, applied after Lodestone's search."""
 
         def accept(embedding: Embedding, chunk: Chunk, document: Document) -> bool:
-            if exclude is not None and chunk.id == exclude:
-                return False
             if document.owner_id != owner_id:
                 return False
             if metadata_filter:

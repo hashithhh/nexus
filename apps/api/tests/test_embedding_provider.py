@@ -50,7 +50,8 @@ def test_auto_selects_openai_when_key_present(monkeypatch):
         reset_settings_cache()
 
 
-def test_auto_falls_back_to_local_without_key(monkeypatch):
+def test_auto_falls_back_to_local_without_key(monkeypatch, tmp_path):
+    monkeypatch.setenv("MINILM_DIR", str(tmp_path))  # no local model installed
     monkeypatch.setenv("EMBEDDING_PROVIDER", "auto")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     reset_settings_cache()
@@ -64,7 +65,23 @@ def test_auto_falls_back_to_local_without_key(monkeypatch):
         reset_settings_cache()
 
 
-def test_auto_fails_loudly_without_key_in_production(monkeypatch):
+def test_auto_uses_the_local_model_when_it_is_installed(monkeypatch, tmp_path):
+    (tmp_path / "model_quantized.onnx").write_bytes(b"placeholder")
+    loaded = []
+    monkeypatch.setattr("app.rag.embeddings.minilm.load_model", loaded.append)
+    monkeypatch.setenv("MINILM_DIR", str(tmp_path))
+    monkeypatch.setenv("EMBEDDING_PROVIDER", "auto")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    reset_settings_cache()
+    try:
+        build_embedding_provider()
+        assert loaded == [str(tmp_path)]
+    finally:
+        reset_settings_cache()
+
+
+def test_auto_fails_loudly_without_key_in_production(monkeypatch, tmp_path):
+    monkeypatch.setenv("MINILM_DIR", str(tmp_path))  # no local model installed
     """The one env where a silent, wrong-answer fallback is unacceptable."""
     monkeypatch.setenv("ENV", "production")
     # A deployed ENV refuses published JWT secrets, conftest\'s included.
@@ -80,7 +97,8 @@ def test_auto_fails_loudly_without_key_in_production(monkeypatch):
         reset_settings_cache()
 
 
-def test_auto_fails_loudly_without_key_in_staging(monkeypatch):
+def test_auto_fails_loudly_without_key_in_staging(monkeypatch, tmp_path):
+    monkeypatch.setenv("MINILM_DIR", str(tmp_path))  # no local model installed
     monkeypatch.setenv("ENV", "staging")
     # A deployed ENV refuses published JWT secrets, conftest\'s included.
     monkeypatch.setenv("JWT_SECRET", secrets.token_urlsafe(48))

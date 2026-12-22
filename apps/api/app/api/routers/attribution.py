@@ -30,6 +30,7 @@ from app.schemas.attribution import (
     AttributionResponse,
     AttributionSource,
     AttributionStatus,
+    ClaimEvidence,
 )
 
 router = APIRouter(prefix="/attribution", tags=["attribution"])
@@ -157,6 +158,8 @@ async def get_attribution(
                     chunk_id=retrieval.chunk_id,
                     document_id=retrieval.document_id,
                     filename=retrieval.document_title,
+                    page_start=retrieval.page_start,
+                    page_end=retrieval.page_end,
                     excerpt=retrieval.content[:400],
                     rank=edge.rank,
                     causal_score=edge.causal_score,
@@ -164,6 +167,9 @@ async def get_attribution(
                     sufficiency=edge.sufficiency,
                 )
             )
+        quoted = (
+            retrievals.get(claim.evidence_retrieval_id) if claim.evidence_retrieval_id else None
+        )
         claim_payloads.append(
             AttributionClaimOut(
                 claim_index=claim.claim_index,
@@ -172,6 +178,19 @@ async def get_attribution(
                 char_end=claim.char_end,
                 support_score=claim.support_score,
                 supported=claim.supported,
+                verdict=claim.verdict,
+                checked_by=claim.checked_by,
+                confidence=claim.confidence,
+                evidence=None
+                if claim.evidence is None or quoted is None
+                else ClaimEvidence(
+                    text=claim.evidence,
+                    filename=quoted.document_title,
+                    document_id=quoted.document_id,
+                    chunk_id=quoted.chunk_id,
+                    page_start=quoted.page_start,
+                    page_end=quoted.page_end,
+                ),
                 sources=sources,
             )
         )
@@ -187,4 +206,5 @@ async def get_attribution(
         completed_at=run.completed_at,
         claims=claim_payloads,
         unsupported_claim_count=sum(1 for c in claim_payloads if not c.supported),
+        contradicted_claim_count=sum(1 for c in claim_payloads if c.verdict == "contradicted"),
     )

@@ -94,15 +94,3 @@ async def get(namespace: str, key: str) -> Any | None:
 async def set_one(namespace: str, key: str, value: Any, *, ttl_seconds: int) -> None:
     """Store one value with a TTL."""
     await set_many(namespace, {key: value}, ttl_seconds=ttl_seconds)
-
-
-async def invalidate(namespace: str, keys: list[str]) -> None:
-    """Drop keys from the shared tier. Best effort."""
-    if not keys or not _available():
-        return
-    try:
-        redis = get_redis()
-        await redis.delete(*[_key(namespace, k) for k in keys])
-    except Exception as exc:
-        breaker.record_failure()
-        logger.warning("cache_invalidate_failed", error=str(exc), namespace=namespace)

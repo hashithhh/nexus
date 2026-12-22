@@ -86,6 +86,9 @@ class AttributionRetrieval(Base, TimestampMixin):
     hybrid_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     document_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # PDF pages the chunk came from. Null for text files and older documents.
+    page_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     run: Mapped[AttributionRun] = relationship(back_populates="retrievals")
 
@@ -93,10 +96,12 @@ class AttributionRetrieval(Base, TimestampMixin):
 class AttributionClaim(Base, TimestampMixin):
     """One verifiable assertion extracted from the answer.
 
-    ``support_score`` is the claim's groundedness against the full retrieved
-    set; ``supported`` is that score against the configured threshold. An
-    unsupported claim is a hallucination signal: the model asserted something
-    no retrieved chunk backs.
+    ``verdict`` is ``supported``, ``contradicted`` or ``not_found``, and
+    ``supported`` is its yes/no form. ``checked_by`` names the check that decided
+    it: ``entailment`` (a model that reads for meaning) or ``lexical`` (words and
+    numbers, which never yields ``contradicted``). ``evidence`` quotes the source
+    text the verdict rests on. ``support_score`` is the word-overlap measure that
+    the per-chunk contributions are computed from.
     """
 
     __tablename__ = "attribution_claims"
@@ -113,6 +118,16 @@ class AttributionClaim(Base, TimestampMixin):
     char_end: Mapped[int] = mapped_column(Integer, nullable=False)
     support_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     supported: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    verdict: Mapped[str] = mapped_column(String(16), nullable=False, default="not_found")
+    checked_by: Mapped[str] = mapped_column(String(16), nullable=False, default="lexical")
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_retrieval_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(),
+        ForeignKey("attribution_retrievals.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     run: Mapped[AttributionRun] = relationship(back_populates="claims")
     edges: Mapped[list[AttributionEdge]] = relationship(

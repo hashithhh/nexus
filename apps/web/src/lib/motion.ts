@@ -13,12 +13,6 @@ export const fadeUp = {
   exit: { opacity: 0, y: 4, transition: { duration: DUR.fast } },
 };
 
-export const fadeIn = {
-  initial: { opacity: 0 },
-  animate: { opacity: 1, transition: { duration: DUR.base, ease: EASE } },
-  exit: { opacity: 0, transition: { duration: DUR.fast } },
-};
-
 export const listStagger = {
   animate: { transition: { staggerChildren: 0.035 } },
 };
