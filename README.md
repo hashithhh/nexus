@@ -1,5 +1,7 @@
 # Nexus
 
+Sole developer: Hashith Alakunta.
+
 [![Backend CI](https://github.com/hashithhh/nexus/actions/workflows/backend.yml/badge.svg)](https://github.com/hashithhh/nexus/actions/workflows/backend.yml) [![Frontend CI](https://github.com/hashithhh/nexus/actions/workflows/frontend.yml/badge.svg)](https://github.com/hashithhh/nexus/actions/workflows/frontend.yml)
 
 Ask questions about your documents, then see which sentences of the answer the documents support.
