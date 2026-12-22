@@ -11,6 +11,9 @@ from app.core.config import get_settings
 from app.core.exceptions import ValidationError
 from app.core.pii import redact_pii
 
+# About 300,000 words. Each part of it has to be embedded.
+MAX_TEXT_CHARS = 2_000_000
+
 
 @dataclass(frozen=True)
 class ExtractedDocument:
@@ -71,6 +74,12 @@ class DocumentTextExtractor:
             if page_count is not None:
                 page_starts.append((number, len(text)))
             text += cleaned
+        if not text:
+            raise ValidationError(
+                "No readable text found. For scans, upload a PDF with a text layer."
+            )
+        if len(text) > MAX_TEXT_CHARS:
+            raise ValidationError("This file has too much text. Split it into smaller files.")
         if redactions:
             metadata["pii_redacted"] = True
             metadata["pii_categories"] = categories

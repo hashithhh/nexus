@@ -24,7 +24,6 @@ from app.schemas.common import APIModel
 from app.services.jobs import ACTIVE, admit, owner_admission_lock, stop_job
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
-MAX_UPLOAD = 16 * 1024 * 1024
 
 
 class JobOut(APIModel):
@@ -54,17 +53,13 @@ async def queue_document(
         )
     owner = user.id
     await db.commit()
-    content = await file.read(MAX_UPLOAD + 1)
-    if len(content) > MAX_UPLOAD:
-        raise ValidationError("Queued uploads are limited to 16 MiB")
+    content = await file.read()
     filename = file.filename or "document"
     mime = file.content_type or "application/octet-stream"
     if len(filename) > 512 or len(mime) > 128:
         raise ValidationError("File name or type is too long")
     checksum = hashlib.sha256(content).hexdigest()
     extracted = await asyncio.to_thread(DocumentTextExtractor().extract, filename, content, mime)
-    if not extracted.text or len(extracted.text) > 2_000_000:
-        raise ValidationError("Expected 1 to 2,000,000 readable characters")
     job = await admit(db, owner, "ingest", idempotency_key)
     if job is None:
         job = Job(

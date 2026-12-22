@@ -59,7 +59,7 @@ class ValidationError(AppError):
     code = "validation_error"
 
 
-def _error_response(
+def error_response(
     status_code: int,
     code: str,
     message: str,
@@ -82,7 +82,7 @@ async def app_error_handler(request: Request, exc: AppError) -> JSONResponse:
         details=exc.details,
         path=str(request.url.path),
     )
-    return _error_response(
+    return error_response(
         exc.status_code,
         exc.code,
         exc.message,
@@ -118,7 +118,7 @@ async def validation_exception_handler(
         path=str(request.url.path),
         errors=errors,
     )
-    return _error_response(
+    return error_response(
         422,
         "validation_error",
         "Request validation failed",
@@ -128,7 +128,7 @@ async def validation_exception_handler(
 
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     logger.exception("unhandled_exception", path=str(request.url.path))
-    return _error_response(
+    return error_response(
         status.HTTP_500_INTERNAL_SERVER_ERROR,
         "internal_error",
         "An unexpected error occurred.",

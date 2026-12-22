@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError, ValidationError
+from app.core.exceptions import NotFoundError
 from app.models.rag import Chunk, Document, Embedding
 from app.rag.chunking.recursive import RecursiveTextChunker
 from app.rag.embeddings.service import EmbeddingService
@@ -71,10 +71,6 @@ class RetrievalService:
         metadata: dict[str, Any] | None = None,
     ) -> Document:
         extracted = await asyncio.to_thread(self.extractor.extract, filename, content, content_type)
-        if not extracted.text:
-            raise ValidationError(
-                "No readable text found. For scans, upload a PDF with a text layer."
-            )
         return await self.ingest_extracted(
             filename=filename,
             content_type=content_type,

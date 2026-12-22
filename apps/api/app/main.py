@@ -24,6 +24,7 @@ from app.api.routers import (
 )
 from app.attribution.entailment import get_entailment_model
 from app.attribution.scheduler import drain_captures
+from app.core.body_limit import BodyLimitMiddleware
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
@@ -104,7 +105,8 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # --- Middleware (outermost first) ---
+    # --- Middleware (the last one added runs first) ---
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(MetricsMiddleware)
