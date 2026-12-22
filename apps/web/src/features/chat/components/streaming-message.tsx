@@ -1,7 +1,6 @@
 "use client";
 
 import { NexusMark } from "@/components/brand/nexus-logo";
-import { Badge } from "@/components/ui/badge";
 import { Markdown } from "@/features/chat/components/markdown";
 import { SourceCards } from "@/features/chat/components/sources";
 import { ToolCardList } from "@/features/chat/components/tool-card";
@@ -29,14 +28,11 @@ export function StreamingMessage({
         <div className="min-w-0 flex-1">
           <div className="mb-1.5 flex flex-wrap items-center gap-2">
             {agentName ? (
-              <>
-                <Badge variant="primary">{agentName}</Badge>
-                {modelUsed && (
-                  <span className="font-mono text-[11px] text-subtle">
-                    {modelUsed}
-                  </span>
-                )}
-              </>
+              modelUsed && (
+                <span className="font-mono text-[11px] text-subtle">
+                  {modelUsed}
+                </span>
+              )
             ) : (
               <span role="status" className="text-[12px] text-muted-foreground">
                 Searching your documents…

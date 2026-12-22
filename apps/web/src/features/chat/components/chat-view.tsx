@@ -278,9 +278,9 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
                   key={title}
                   disabled={isStreaming}
                   onClick={() => handleSend(prompt)}
-                  className="group rounded-xl border bg-surface/50 p-3.5 text-left transition-colors hover:border-primary/50 hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
+                  className="group flex flex-col rounded-xl border bg-surface/50 p-3.5 text-left transition-colors hover:border-primary/50 hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <div className="mb-3 flex items-center justify-between">
+                  <div className="mb-3 flex w-full items-center justify-between">
                     <Icon className={`h-[18px] w-[18px] ${color}`} />
                     <ArrowUpRight className="h-4 w-4 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
                   </div>

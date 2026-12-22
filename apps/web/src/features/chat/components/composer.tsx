@@ -7,7 +7,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { FileText, Loader2, Paperclip, Send, Sparkles, Square, X } from "lucide-react";
+import { FileText, Loader2, Paperclip, Send, Square, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -184,18 +184,6 @@ export function Composer({
             </TooltipContent>
           </Tooltip>
           <div className="flex-1" />
-
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="mr-1 hidden items-center gap-1.5 rounded-md border bg-background/50 px-2 py-1 text-[11px] text-muted-foreground sm:inline-flex">
-                <Sparkles className="h-3 w-3 text-primary" />
-                Auto agent
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top">
-              Nexus routes each query to the best agent automatically
-            </TooltipContent>
-          </Tooltip>
 
           {isStreaming ? (
             <Button

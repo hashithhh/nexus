@@ -6,11 +6,10 @@ import {
   Check,
   ChevronDown,
   Loader2,
-  Wrench,
+  Search,
   X,
 } from "lucide-react";
 
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 
 export interface ToolCardData {
@@ -22,6 +21,10 @@ export interface ToolCardData {
   durationMs?: number;
   status: "running" | "done" | "error";
 }
+
+const LABELS: Record<string, string> = {
+  hybrid_retrieval: "Document search",
+};
 
 function Payload({ label, value }: { label: string; value: unknown }) {
   if (value === undefined || value === null) return null;
@@ -61,15 +64,10 @@ export function ToolCard({ call }: { call: ToolCardData }) {
         ) : (
           <Check className="h-3.5 w-3.5 text-success" />
         )}
-        <Wrench className="h-3.5 w-3.5 text-muted-foreground" />
-        <span className="font-mono text-[12px] text-foreground/90">
-          {call.tool}
+        <Search className="h-3.5 w-3.5 text-muted-foreground" />
+        <span className="text-[12px] text-foreground/90">
+          {LABELS[call.tool] ?? call.tool}
         </span>
-        {call.agentName && (
-          <Badge variant="outline" className="hidden sm:inline-flex">
-            {call.agentName}
-          </Badge>
-        )}
         <span className="flex-1" />
         {call.durationMs !== undefined && (
           <span className="font-mono text-[10px] tabular-nums text-subtle">

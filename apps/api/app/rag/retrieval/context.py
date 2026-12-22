@@ -744,9 +744,17 @@ _HYGIENE_RULES = (
     "- Write only the final answer, in a natural tone."
 )
 
+# Each sentence of the answer is checked against the sources on its own, and a
+# sentence that merges two documents is confirmed by neither.
+_SENTENCE_RULE = (
+    "Put one fact in each sentence. When documents disagree, write one sentence "
+    "for each document that says what that document states."
+)
+
 _CITATION_RULE = (
     "When any part of your answer comes from the uploaded document text above, "
-    'cite it at the end as "Source: <filename>" (one line per document used).'
+    'cite it at the end as "Source: <filename>" (one line per document used).\n'
+    f"{_SENTENCE_RULE}"
 )
 
 _GROUNDING_RULES = (
@@ -756,6 +764,7 @@ _GROUNDING_RULES = (
     "no invented skills, projects, names, dates, or numbers.\n"
     "- If the answer is not present in the context above, reply exactly: "
     '"I cannot find that information in the uploaded sources."\n'
+    f"- {_SENTENCE_RULE}\n"
     "- When you use a document, cite it at the end of the answer as "
     '"Source: <filename>" (one line per document used).'
 )

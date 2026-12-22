@@ -8,7 +8,6 @@ import { FileText, Network, X } from "lucide-react";
 import { ChunkInspector } from "@/components/shared/chunk-inspector";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SimilarityBar } from "@/components/shared/similarity-bar";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -187,9 +186,9 @@ export function ContextPanel() {
                       }
                       aria-hidden
                     />
-                    <Badge variant="primary">
-                      {isStreamingHere ? liveAgent : lastRun?.agentName}
-                    </Badge>
+                    <span className="text-[12px]">
+                      {isStreamingHere ? "Answering" : "Answered"}
+                    </span>
                     {!isStreamingHere && lastRun?.modelUsed && (
                       <span className="font-mono text-[10px] text-subtle">
                         {lastRun.modelUsed}

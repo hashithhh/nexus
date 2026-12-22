@@ -1,0 +1,1280 @@
+{
+  "mode": "offline",
+  "embedder": "minilm",
+  "claim_check": "entailment",
+  "context_token_budget": 1500,
+  "compression_token_budget": 1200,
+  "heldout_sha256": "41626b145d8d8a5b6fec0af57cf5230ea5b66c8547b1972b369f267ae097dfbb",
+  "retrieval": {
+    "source_retrieved": 1.0,
+    "mean_reciprocal_rank": 1.0,
+    "evidence_sentence_in_context": 20,
+    "questions": 20,
+    "mean_context_chars": 913
+  },
+  "answers": {
+    "facts_found": 0.65,
+    "answerable_refused": 0.0,
+    "unanswerable_refused": 0.6,
+    "claims_in_answers": 20,
+    "claims_in_answers_supported": 20
+  },
+  "claims_against_retrieved_passages": {
+    "true_accepted": 16,
+    "true_total": 40,
+    "false_flagged": 39,
+    "false_total": 40,
+    "accepted_that_are_true": 16,
+    "accepted": 17,
+    "exact_verdict": 50,
+    "by_kind": {
+      "entity_swap": {
+        "contradicted": 5,
+        "not_found": 1
+      },
+      "names_document": {
+        "not_found": 17,
+        "supported": 2,
+        "contradicted": 1
+      },
+      "negation": {
+        "not_found": 2,
+        "contradicted": 6,
+        "supported": 1
+      },
+      "not_stated": {
+        "not_found": 5
+      },
+      "number": {
+        "contradicted": 5,
+        "not_found": 1
+      },
+      "paraphrase": {
+        "not_found": 5,
+        "supported": 14,
+        "contradicted": 1
+      },
+      "quantifier": {
+        "contradicted": 4
+      },
+      "role_swap": {
+        "contradicted": 8
+      },
+      "wrong_document": {
+        "contradicted": 1,
+        "not_found": 1
+      }
+    }
+  },
+  "claims_against_whole_document": {
+    "true_accepted": 16,
+    "true_total": 40,
+    "false_flagged": 39,
+    "false_total": 40,
+    "accepted_that_are_true": 16,
+    "accepted": 17,
+    "exact_verdict": 50,
+    "by_kind": {
+      "entity_swap": {
+        "contradicted": 5,
+        "not_found": 1
+      },
+      "names_document": {
+        "not_found": 17,
+        "supported": 2,
+        "contradicted": 1
+      },
+      "negation": {
+        "not_found": 2,
+        "contradicted": 6,
+        "supported": 1
+      },
+      "not_stated": {
+        "not_found": 5
+      },
+      "number": {
+        "contradicted": 5,
+        "not_found": 1
+      },
+      "paraphrase": {
+        "not_found": 4,
+        "supported": 14,
+        "contradicted": 2
+      },
+      "quantifier": {
+        "contradicted": 4
+      },
+      "role_swap": {
+        "contradicted": 8
+      },
+      "wrong_document": {
+        "contradicted": 1,
+        "not_found": 1
+      }
+    }
+  },
+  "claims": [
+    {
+      "question_id": "bw-nitrate-2023",
+      "kind": "names_document",
+      "claim": "The 2023 Brackwater report gives an average nitrate level of 21 milligrams per litre at the intake.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-nitrate-2023",
+      "kind": "paraphrase",
+      "claim": "At the intake the typical nitrate reading was 21 milligrams per litre, well under what the law allows.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-nitrate-2023",
+      "kind": "number",
+      "claim": "Nitrate at the intake averaged 24 milligrams per litre in the 2023 Brackwater report.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-nitrate-2023",
+      "kind": "negation",
+      "claim": "The average nitrate level at the intake was above the legal limit.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-nitrate-2024",
+      "kind": "names_document",
+      "claim": "In the 2024 Brackwater water quality report, nitrate at the intake averaged 27 milligrams per litre.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-nitrate-2024",
+      "kind": "paraphrase",
+      "claim": "The new station points to the northern stream as the main source of the nitrate.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "bw-nitrate-2024",
+      "kind": "wrong_document",
+      "claim": "The Brackwater report for 2024 gives an average of 21 milligrams of nitrate per litre at the intake.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-nitrate-2024",
+      "kind": "entity_swap",
+      "claim": "Samples suggest that most of the nitrate comes from the southern stream.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-algae-2023",
+      "kind": "names_document",
+      "claim": "Swimming at Brackwater was closed for 19 days in 2023 because of blue-green algae.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-algae-2023",
+      "kind": "paraphrase",
+      "claim": "The algae never affected the drinking water supply.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-algae-2023",
+      "kind": "negation",
+      "claim": "The algae reached the intake in August 2023.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-algae-2023",
+      "kind": "not_stated",
+      "claim": "Two swimmers became ill because of the algae.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-algae-2024",
+      "kind": "names_document",
+      "claim": "According to the 2024 Brackwater report, there was no algae closure that year.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "bw-algae-2024",
+      "kind": "paraphrase",
+      "claim": "The report gives the new aeration pump the credit for a year without closures.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "bw-algae-2024",
+      "kind": "wrong_document",
+      "claim": "The 2024 Brackwater report says that swimming was closed for 19 days.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-algae-2024",
+      "kind": "number",
+      "claim": "The new aeration pump failed twice in 2024.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-farm",
+      "kind": "names_document",
+      "claim": "The Brackwater report says that the district will ask the Hallow farm to plant a ten-metre strip of grass along the stream.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-farm",
+      "kind": "paraphrase",
+      "claim": "So far the farm has given no commitment to plant the strip.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "bw-farm",
+      "kind": "negation",
+      "claim": "The Hallow farm has already agreed to plant the strip of grass.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-farm",
+      "kind": "role_swap",
+      "claim": "The Hallow farm will ask the district to plant a strip of grass along the stream.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-insurance",
+      "kind": "names_document",
+      "claim": "Under the loan agreement, the Castell Gallery must insure the painting for 2.4 million euros.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "loan-insurance",
+      "kind": "paraphrase",
+      "claim": "The borrower covers the cost of moving the painting there and back.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "loan-insurance",
+      "kind": "role_swap",
+      "claim": "The Orrin Museum pays for transport in both directions.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-insurance",
+      "kind": "number",
+      "claim": "The painting is insured for 4.2 million euros under the loan agreement.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-dates",
+      "kind": "names_document",
+      "claim": "The loan of \"Winter Ferry\" ends on 30 September under the agreement.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "loan-dates",
+      "kind": "paraphrase",
+      "claim": "The museum charges nothing for lending the painting.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "loan-dates",
+      "kind": "negation",
+      "claim": "The gallery pays a fee for the loan.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-dates",
+      "kind": "role_swap",
+      "claim": "The Castell Gallery lends \"Winter Ferry\" to the Orrin Museum.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-photos",
+      "kind": "names_document",
+      "claim": "The loan agreement does not allow visitors to take photographs of the painting.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "loan-photos",
+      "kind": "paraphrase",
+      "claim": "Photographs for the catalogue are fine as long as no flash is used.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "loan-photos",
+      "kind": "negation",
+      "claim": "Visitors may take photographs of the painting.",
+      "expected": "contradicted",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "loan-photos",
+      "kind": "quantifier",
+      "claim": "The gallery may not photograph the painting for any purpose.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-damage",
+      "kind": "names_document",
+      "claim": "Under the loan agreement, the gallery must report damage to the museum within 24 hours.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "loan-damage",
+      "kind": "paraphrase",
+      "claim": "The gallery is not allowed to have the painting repaired on its own decision.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "loan-damage",
+      "kind": "entity_swap",
+      "claim": "Only the gallery may order repairs to the painting.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "loan-damage",
+      "kind": "not_stated",
+      "claim": "The gallery must pay a penalty of 10,000 euros if the painting is damaged.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-start",
+      "kind": "names_document",
+      "claim": "The Pellet 4.0 release notes report that a cold start fell from 41 seconds to 6 seconds.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-start",
+      "kind": "paraphrase",
+      "claim": "Reading a value takes a little longer than it did before.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "pellet-start",
+      "kind": "role_swap",
+      "claim": "A cold start rose from 6 seconds to 41 seconds in Pellet 4.0.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-start",
+      "kind": "negation",
+      "claim": "Normal reads became faster in Pellet 4.0.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-cache",
+      "kind": "names_document",
+      "claim": "According to the release notes, Pellet 4.0 stores its cache on disk.",
+      "expected": "supported",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-cache",
+      "kind": "paraphrase",
+      "claim": "The cache now survives a restart.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "pellet-cache",
+      "kind": "role_swap",
+      "claim": "Pellet 4.0 stores its cache in memory instead of on disk.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-cache",
+      "kind": "not_stated",
+      "claim": "The cache in Pellet 4.0 is encrypted.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-export",
+      "kind": "names_document",
+      "claim": "Pellet 4.0 removes the XML export, according to its release notes.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-export",
+      "kind": "paraphrase",
+      "claim": "You can still export to CSV and JSON as before.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "pellet-export",
+      "kind": "entity_swap",
+      "claim": "The CSV export has been removed in Pellet 4.0.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-export",
+      "kind": "number",
+      "claim": "The XML export was deprecated in version 2.3.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-upgrade",
+      "kind": "names_document",
+      "claim": "The Pellet 4.0 release notes say that version 3.6 can be upgraded directly.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-upgrade",
+      "kind": "paraphrase",
+      "claim": "There is no supported way back to the old version after upgrading.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "pellet-upgrade",
+      "kind": "quantifier",
+      "claim": "Every version of Pellet can be upgraded directly to 4.0.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-upgrade",
+      "kind": "negation",
+      "claim": "The upgrade does not change the settings file.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-windows",
+      "kind": "names_document",
+      "claim": "The Pellet 4.0 release notes say that the cache folder is not deleted on Windows when the program is uninstalled.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "pellet-windows",
+      "kind": "paraphrase",
+      "claim": "Uninstalling the program on Windows leaves the cache folder behind.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-windows",
+      "kind": "entity_swap",
+      "claim": "On macOS, the cache folder is not deleted when the program is uninstalled.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "pellet-windows",
+      "kind": "negation",
+      "claim": "No fix is planned for the cache folder problem.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-yield",
+      "kind": "names_document",
+      "claim": "In the Maravel tomato trial, Rosa produced 14.2 kilograms per plant.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-yield",
+      "kind": "paraphrase",
+      "claim": "Rosa gave a bigger harvest per plant than Kestrel Red.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tomato-yield",
+      "kind": "entity_swap",
+      "claim": "Kestrel Red produced 14.2 kilograms per plant in the Maravel trial.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-yield",
+      "kind": "number",
+      "claim": "Rosa produced 12.4 kilograms per plant.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-water",
+      "kind": "names_document",
+      "claim": "Drip watering used 38 percent less water than sprinklers in the Maravel trial.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-water",
+      "kind": "paraphrase",
+      "claim": "Switching to drip watering saved water without costing any harvest.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-water",
+      "kind": "role_swap",
+      "claim": "Sprinklers used 38 percent less water than drip watering.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-water",
+      "kind": "negation",
+      "claim": "Drip watering raised the yield of both varieties.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-mould",
+      "kind": "names_document",
+      "claim": "Leaf mould appeared in five of the six sprinkler greenhouses in the Maravel trial.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-mould",
+      "kind": "paraphrase",
+      "claim": "Greenhouses with drip watering had far fewer cases of leaf mould.",
+      "expected": "supported",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-mould",
+      "kind": "quantifier",
+      "claim": "Leaf mould appeared in all of the sprinkler greenhouses.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-mould",
+      "kind": "role_swap",
+      "claim": "Rosa was less affected by leaf mould than Kestrel Red.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-taste",
+      "kind": "names_document",
+      "claim": "In the blind tasting of the Maravel trial, 61 of 90 people preferred Kestrel Red.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-taste",
+      "kind": "paraphrase",
+      "claim": "Most of the tasters liked Kestrel Red better.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tomato-taste",
+      "kind": "entity_swap",
+      "claim": "In a blind tasting, 61 of 90 people preferred Rosa.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-taste",
+      "kind": "not_stated",
+      "claim": "The tasters were professional chefs.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-next",
+      "kind": "names_document",
+      "claim": "The Maravel growers will plant both varieties again next year.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "tomato-next",
+      "kind": "paraphrase",
+      "claim": "Rosa is the more profitable of the two for the growers.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "tomato-next",
+      "kind": "quantifier",
+      "claim": "The growers will plant only Rosa next year.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "tomato-next",
+      "kind": "role_swap",
+      "claim": "Kestrel Red earns more and Rosa sells better at the market.",
+      "expected": "contradicted",
+      "retrieved": "contradicted",
+      "whole_document": "contradicted"
+    },
+    {
+      "question_id": "bw-pump",
+      "kind": "names_document",
+      "claim": "The 2023 Brackwater report estimates that replacing the aeration pump would cost 86,000 euros.",
+      "expected": "supported",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-pump",
+      "kind": "paraphrase",
+      "claim": "The pump had broken down two times during the year.",
+      "expected": "supported",
+      "retrieved": "supported",
+      "whole_document": "supported"
+    },
+    {
+      "question_id": "bw-pump",
+      "kind": "number",
+      "claim": "The 2023 Brackwater report puts the cost of a new pump at 68,000 euros.",
+      "expected": "contradicted",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    },
+    {
+      "question_id": "bw-pump",
+      "kind": "not_stated",
+      "claim": "The aeration pump failed because of a power cut.",
+      "expected": "not_found",
+      "retrieved": "not_found",
+      "whole_document": "not_found"
+    }
+  ],
+  "cases": [
+    {
+      "id": "bw-nitrate-2023",
+      "kind": "answerable",
+      "question": "What was the average nitrate level at the intake in the Brackwater report for 2023?",
+      "answer": "Nitrate averaged 21 milligrams per litre at the intake.",
+      "refused": false,
+      "seconds": 0.012,
+      "retrieved": [
+        "brackwater-2023.txt",
+        "brackwater-2024.txt",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "bw-nitrate-2024",
+      "kind": "answerable",
+      "question": "What was the average nitrate level at the intake in the Brackwater report for 2024?",
+      "answer": "Nitrate averaged 27 milligrams per litre at the intake.",
+      "refused": false,
+      "seconds": 0.01,
+      "retrieved": [
+        "brackwater-2024.txt",
+        "brackwater-2023.txt",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "bw-algae-2023",
+      "kind": "answerable",
+      "question": "How long was swimming closed because of algae in the Brackwater report for 2023?",
+      "answer": "Swimming was closed for 19 days.",
+      "refused": false,
+      "seconds": 0.009,
+      "retrieved": [
+        "brackwater-2023.txt",
+        "brackwater-2024.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "bw-algae-2024",
+      "kind": "answerable",
+      "question": "Was there an algae closure according to the Brackwater report for 2024?",
+      "answer": "There was no algae closure in 2024.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "brackwater-2024.txt",
+        "brackwater-2023.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "bw-farm",
+      "kind": "answerable",
+      "question": "What will the district ask the Hallow farm to do, according to the Brackwater report?",
+      "answer": "The district will ask the Hallow farm to plant a ten-metre strip of grass along the stream.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "brackwater-2024.txt",
+        "brackwater-2023.txt",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "loan-insurance",
+      "kind": "answerable",
+      "question": "For how much must the gallery insure the painting under the loan agreement?",
+      "answer": "If the painting is damaged, the gallery must tell the museum within 24 hours.",
+      "refused": false,
+      "seconds": 0.009,
+      "retrieved": [
+        "scan-0412.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "loan-dates",
+      "kind": "answerable",
+      "question": "When does the loan of the painting end under the loan agreement?",
+      "answer": "The museum can end the loan early with 30 days' notice.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "scan-0412.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "loan-photos",
+      "kind": "answerable",
+      "question": "May visitors photograph the painting under the loan agreement?",
+      "answer": "The gallery may photograph it for the catalogue but may not use flash.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "scan-0412.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "loan-damage",
+      "kind": "answerable",
+      "question": "How quickly must the gallery report damage under the loan agreement?",
+      "answer": "The gallery pays no fee for the loan.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "scan-0412.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "pellet-start",
+      "kind": "answerable",
+      "question": "How long does a cold start take in the Pellet 4.0 release notes?",
+      "answer": "Pellet 4.0 stores its cache on disk instead of in memory.",
+      "refused": false,
+      "seconds": 0.007,
+      "retrieved": [
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "pellet-cache",
+      "kind": "answerable",
+      "question": "Where does Pellet 4.0 store its cache according to the release notes?",
+      "answer": "Pellet 4.0 stores its cache on disk instead of in memory.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "pellet-export",
+      "kind": "answerable",
+      "question": "Which export was removed in the Pellet 4.0 release notes?",
+      "answer": "Pellet 4.0 stores its cache on disk instead of in memory.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "pellet-upgrade",
+      "kind": "answerable",
+      "question": "Which version of Pellet can be upgraded directly to 4.0, per the release notes?",
+      "answer": "Version 3.6 can be upgraded directly.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "pellet-windows",
+      "kind": "answerable",
+      "question": "What is the known problem on Windows in the Pellet 4.0 release notes?",
+      "answer": "Pellet 4.0 stores its cache on disk instead of in memory.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "tomato-yield",
+      "kind": "answerable",
+      "question": "How much did Rosa produce per plant in the Maravel tomato trial?",
+      "answer": "Rosa produced 14.2 kilograms per plant and Kestrel Red produced 11.8.",
+      "refused": false,
+      "seconds": 0.009,
+      "retrieved": [
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tomato-water",
+      "kind": "answerable",
+      "question": "How much less water did drip watering use in the Maravel trial?",
+      "answer": "Drip watering used 38 percent less water than sprinklers.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "maravel-tomato-trial.md",
+        "brackwater-2023.txt",
+        "maravel-tomato-trial.md",
+        "brackwater-2024.txt",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tomato-mould",
+      "kind": "answerable",
+      "question": "In how many sprinkler greenhouses did leaf mould appear in the Maravel trial?",
+      "answer": "Leaf mould appeared in five of the six sprinkler greenhouses and in one drip greenhouse.",
+      "refused": false,
+      "seconds": 0.009,
+      "retrieved": [
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "tomato-taste",
+      "kind": "answerable",
+      "question": "How many people preferred Kestrel Red in the Maravel tasting?",
+      "answer": "In a blind tasting, 61 of 90 people preferred Kestrel Red.",
+      "refused": false,
+      "seconds": 0.007,
+      "retrieved": [
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "tomato-next",
+      "kind": "answerable",
+      "question": "Which varieties will the Maravel growers plant next year?",
+      "answer": "The growers will plant both varieties again next year, because Rosa earns more and Kestrel Red sells better at the market.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "maravel-tomato-trial.md",
+        "brackwater-2024.txt",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false
+      }
+    },
+    {
+      "id": "bw-pump",
+      "kind": "answerable",
+      "question": "How much would a new aeration pump cost in the Brackwater report for 2023?",
+      "answer": "The report credits the new aeration pump, which was installed in May and ran without a fault.",
+      "refused": false,
+      "seconds": 0.008,
+      "retrieved": [
+        "brackwater-2023.txt",
+        "brackwater-2024.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": false,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "bw-u-fish",
+      "kind": "unanswerable",
+      "question": "How many fish species live in the Brackwater reservoir according to the report?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 0.009,
+      "retrieved": [
+        "brackwater-2024.txt",
+        "brackwater-2023.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "loan-u-artist",
+      "kind": "unanswerable",
+      "question": "Who painted \"Winter Ferry\" according to the loan agreement?",
+      "answer": "The Orrin Museum lends the painting \"Winter Ferry\" to the Castell Gallery from 1 March to 30 September.",
+      "refused": false,
+      "seconds": 0.006,
+      "retrieved": [
+        "scan-0412.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "pellet-u-price",
+      "kind": "unanswerable",
+      "question": "How much does a Pellet 4.0 licence cost in the release notes?",
+      "answer": "Pellet 4.0 stores its cache on disk instead of in memory.",
+      "refused": false,
+      "seconds": 0.007,
+      "retrieved": [
+        "pellet-4-release-notes.md",
+        "pellet-4-release-notes.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "tomato-u-price",
+      "kind": "unanswerable",
+      "question": "What price did the tomatoes sell for in the Maravel trial?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 0.007,
+      "retrieved": [
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md",
+        "maravel-tomato-trial.md"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "loan-u-value",
+      "kind": "unanswerable",
+      "question": "In which year was the painting made, according to the loan agreement?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 0.006,
+      "retrieved": [
+        "scan-0412.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    }
+  ]
+}

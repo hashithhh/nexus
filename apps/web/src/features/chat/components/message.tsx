@@ -83,11 +83,8 @@ function MessageImpl({
       <div className="flex gap-3">
         <NexusMark className="mt-1 h-6 w-6" gradientId={`nx-msg-${message.id}`} />
         <div className="min-w-0 flex-1">
-          {(message.agentName || message.modelUsed || message.flagged || message.interrupted) && (
+          {(message.modelUsed || message.flagged || message.interrupted) && (
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
-              {message.agentName && (
-                <Badge variant="primary">{message.agentName}</Badge>
-              )}
               {message.modelUsed && (
                 <span className="font-mono text-[11px] text-subtle">
                   {message.modelUsed}

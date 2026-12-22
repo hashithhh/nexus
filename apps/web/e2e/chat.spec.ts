@@ -25,10 +25,8 @@ test("streams a full response with its search step, citation and source", async 
   await expect(
     page.getByText("with a shared substrate", { exact: false }),
   ).toBeVisible();
-  // Agent routing metadata.
-  await expect(page.getByText("ResearchAgent").first()).toBeVisible();
-  // Tool execution card.
-  await expect(page.getByText("hybrid_retrieval")).toBeVisible();
+  // The search step.
+  await expect(page.getByText("Document search")).toBeVisible();
   // Inline citation chip and source card.
   await expect(page.getByRole("button", { name: /^Citation 1/ })).toBeVisible();
   await expect(
