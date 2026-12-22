@@ -2,7 +2,7 @@ name: Frontend CI
 
 on:
   push:
-    branches: [main, develop, swe-flagship, slim-nexus]
+    branches: [main, develop]
     paths:
       - "apps/web/**"
       - "apps/api/openapi.json"

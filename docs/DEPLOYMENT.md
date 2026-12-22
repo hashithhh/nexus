@@ -96,7 +96,7 @@ file when you fix errors; never raise it to turn a build green.
 
 ### Publishing
 
-Images go to `ghcr.io/<owner>/nexus-api` and `ghcr.io/<owner>/nexus-web`,
+Images go to `ghcr.io/<owner>/nexus/api` and `ghcr.io/<owner>/nexus/web`,
 authenticated with the built-in `GITHUB_TOKEN` — no registry secret to set up.
 
 One repository **variable** is required before the web image can publish:

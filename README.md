@@ -1,5 +1,7 @@
 # Nexus
 
+[![Backend CI](https://github.com/hashithhh/nexus/actions/workflows/backend.yml/badge.svg)](https://github.com/hashithhh/nexus/actions/workflows/backend.yml) [![Frontend CI](https://github.com/hashithhh/nexus/actions/workflows/frontend.yml/badge.svg)](https://github.com/hashithhh/nexus/actions/workflows/frontend.yml)
+
 Ask questions about your documents, then see which sentences of the answer the documents support.
 
 ![An answer in Nexus with each sentence checked against its source](docs/screenshots/answer.png)
@@ -21,6 +23,7 @@ It runs with hosted models, or fully on your own machine.
 | Does it catch false claims? | **37 of 40** flagged. The earlier word-matching checker flagged 9. | [80 claims](docs/EVIDENCE.md#claim-checks), written before the checker ran on them |
 | Can you trust "supported"? | **88%** of accepted scientific claims were right, up from 51% | [340 expert-labelled pairs](docs/EVIDENCE.md#claim-checks) from SciFact |
 | Do follow-up questions work? | **20 of 20** answered. Five failed before a search fix. | [Local 4B model](docs/EVIDENCE.md#follow-up-questions) on short documents |
+| Does it work on long documents? | The right passage was found for **19 of 19** questions, and 17 answers were correct | [Five licences](docs/EVIDENCE.md#long-documents), 17,700 words, same model |
 | Does it recover from a crash? | A second worker finished the job of a worker that was killed | [Recovery drill](docs/EVIDENCE.md#worker-crash-recovery) |
 | Does it scale with load? | Workers went from 0 to 4 and finished all 100 uploads | [Local Kubernetes run](docs/EVIDENCE.md#kubernetes-and-keda) |
 
@@ -36,11 +39,22 @@ Next.js ── HTTP ──→ FastAPI ──┬── PostgreSQL + pgvector ←�
 ```
 
 - **One database.** PostgreSQL holds documents, vectors and the job queue, so a job and its result commit together.
-- **Leased jobs.** If a worker dies, its lease expires and another worker takes the job.
+- **Background work.** Uploads and claim checks go to a queue, so a page never waits for them. If a worker dies, its lease expires and another worker takes the job.
 - **Small models on the CPU.** Search, reranking and claim checks use ONNX models with pinned hashes. No GPU is needed for them.
 - **Model gateway.** It queues requests and switches to another backend until the first token arrives.
 
 [Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/adr/)
+
+## Code
+
+| Folder | Contents |
+| --- | --- |
+| [`apps/api`](apps/api) | FastAPI service, background workers, search, claim checks and [evaluations](apps/api/evals) |
+| [`apps/web`](apps/web) | Next.js app, with Playwright tests |
+| [`apps/gateway`](apps/gateway) | Model gateway |
+| [`deploy/helm`](deploy/helm/nexus) | Kubernetes chart with KEDA scaling |
+
+Every pull request runs the tests, type checks, image builds and an answer quality check that needs no model. A drop below the saved results fails the build.
 
 ## Try it
 
@@ -57,4 +71,4 @@ Open [localhost:3000](http://localhost:3000), create an account and choose **Try
 
 [Evidence and raw data](docs/EVIDENCE.md) · [Run and develop](docs/OPERATIONS.md) · [Deploy](docs/DEPLOYMENT.md) · [Kubernetes](deploy/helm/nexus/README.md) · [Model gateway](apps/gateway/README.md) · [API](docs/API_CONTRACTS.md) · [Streaming protocol](docs/SSE_PROTOCOL.md) · [Roadmap](docs/ROADMAP.md)
 
-Proprietary. All rights reserved.
+Copyright Hashith Alakunta. All rights reserved. The code is public to read. Ask before you reuse it.

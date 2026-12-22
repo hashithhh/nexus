@@ -2,7 +2,7 @@ name: Gateway CI
 
 on:
   push:
-    branches: [main, slim-nexus]
+    branches: [main]
     paths: ["apps/gateway/**", ".github/workflows/gateway.yml"]
   pull_request:
     paths: ["apps/gateway/**", ".github/workflows/gateway.yml"]

@@ -90,7 +90,7 @@ jobs:
           git diff --quiet && git diff --cached --quiet || exit 1
           git fetch --tags --prune origin
           for service in api web; do
-            image="ghcr.io/$owner_lc/nexus-$service:$IMAGE_TAG"
+            image="ghcr.io/$owner_lc/nexus/$service:$IMAGE_TAG"
             docker pull "$image"
             test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" = "$REVISION"
           done
@@ -110,8 +110,8 @@ jobs:
           trap rollback ERR
           git checkout --detach "$REVISION"
           sed -i '/^API_IMAGE=/d;/^WEB_IMAGE=/d' .env
-          printf 'API_IMAGE=ghcr.io/%s/nexus-api:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
-          printf 'WEB_IMAGE=ghcr.io/%s/nexus-web:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
+          printf 'API_IMAGE=ghcr.io/%s/nexus/api:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
+          printf 'WEB_IMAGE=ghcr.io/%s/nexus/web:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
           "${compose[@]}" up -d --wait --wait-timeout 300 --no-build
           trap - ERR
           rm "$backup"

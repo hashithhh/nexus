@@ -7,13 +7,13 @@ global:
 
 images:
   api:
-    repository: ghcr.io/OWNER/nexus-api
+    repository: ghcr.io/OWNER/nexus/api
     tag: latest
   web:
-    repository: ghcr.io/OWNER/nexus-web
+    repository: ghcr.io/OWNER/nexus/web
     tag: latest
   gateway:
-    repository: ghcr.io/OWNER/nexus-gateway
+    repository: ghcr.io/OWNER/nexus/gateway
     tag: latest
 
 # Settings shared by the API, workers and migration job. Keys become env vars.
