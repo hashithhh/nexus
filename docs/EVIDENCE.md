@@ -45,11 +45,13 @@ pull request that touches the API: 14
 answerable, 5 asking for something the documents do not contain. Each goes
 through `ResearchAgent.run` with a database session, so query rewriting, hybrid
 retrieval, the grounded prompt and the refusal rules all run. The claim scorer
-behind per-claim evidence then scores each answer. It also scores three
-probes per answerable question against the passages retrieved for it: the true
-supporting sentence, that sentence with its first number changed, and an
-invented off-topic claim. Any metric below the committed baseline fails the
-build.
+behind per-claim evidence then scores each answer. For each answerable
+question it also checks the original sentence and an invented off-topic
+claim against the retrieved passages. When the sentence contains a number,
+the gate changes the first one and checks that version too. One question
+adds a second swap for a leading decimal. The gate counts a question as
+passing the number check only if it flags every swap.
+Any regression against the committed baseline fails the build.
 
 In CI the model is a deterministic extractive stand-in (the retrieved sentence
 sharing the most terms with the question), so the gate catches regressions in
@@ -61,8 +63,8 @@ retrieval, prompting and scoring without model variance. The same command with
 passage saying 24 percent, because one changed term barely moves lexical
 coverage or embedding similarity. Support is now scaled by the share of the
 claim's numbers that appear in the credited passages, and a claim counts as
-supported only if all of them appear. Swaps flagged went from 0 of 12 to 12 of
-12, with every true sentence still accepted.
+supported only if all of them appear. The number check went from passing 0 of 12 questions
+to passing all 12, with every true sentence still accepted.
 
 | Metric | Offline (CI) | Qwen3 4B live |
 | --- | ---: | ---: |
@@ -73,7 +75,7 @@ supported only if all of them appear. Swaps flagged went from 0 of 12 to 12 of
 | Unanswerable questions refused | 2/5 | 5/5 |
 | True sentences accepted by the checker | 14/14 | 14/14 |
 | Off-topic claims flagged | 13/14 | 13/14 |
-| Number swaps flagged | 12/12 | 12/12 |
+| Questions with all number swaps flagged | 12/12 | 12/12 |
 
 The live run used Qwen3 4B Q4_K_M on Ollama through the gateway, temperature 0,
 median 1.5 s per answer. It was re-recorded on 2026-12-21 after the golden set
@@ -93,6 +95,45 @@ cd apps/api
 python -m evals.quality_gate                       # what CI runs
 python -m evals.quality_gate --update-baseline     # accept an intended change
 python -m evals.quality_gate --live --gateway-url http://127.0.0.1:8080 --verbose
+```
+
+## Claim checker blind spots
+
+[Fixed claims and labels](../apps/api/evals/claim_probes.json) · [Runner](../apps/api/evals/claim_probes.py) · [Hash results](evidence/quality/claim-probes-hash.json) · [MiniLM results](evidence/quality/claim-probes-minilm.json)
+
+We fixed 40 claims and their labels before scoring and made no label changes.
+For each embedding provider, the offline gate retrieved passages for the
+original question. The [production scorer](../apps/api/app/attribution/engine.py)
+checked each claim against those passages at the default 0.35 threshold.
+Both runs retrieved the intended source for all 14 questions. These counts
+describe five short synthetic documents and have no CI target.
+
+| Probe | Expected | Hash accepted | Hash flagged | MiniLM accepted | MiniLM flagged |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Negation | Flag | 10 | 0 | 10 | 0 |
+| Swapped entity | Flag | 10 | 0 | 10 | 0 |
+| Reversed direction | Flag | 9 | 1 | 10 | 0 |
+| True paraphrase | Accept | 8 | 2 | 9 | 1 |
+
+The checker cannot reliably detect contradictions, tell which entity a
+fact belongs to or follow the order of events. It drops “not” when comparing
+terms. Both runs accepted the claim that the north trial measured 24 percent,
+even though the report gives that figure only for the south trial.
+Both rejected a correct paraphrase that called the port side the left side.
+
+Even the one flagged reversal came from the number check. The ferry log says
+“2,000 engine hours” and the claim says “2,000 hours”. The checker pairs a
+number with the next word. Hash also retrieved a clinic policy with “4 hours”,
+so the only explicit pairing with “hours” disagreed. MiniLM retrieved different
+passages. The result gives no evidence that the checker caught “before”
+replacing “after”.
+
+Run from `apps/api` with the API environment active. MiniLM needs the
+[local model files](OPERATIONS.md#local-semantic-search) and semantic dependencies.
+
+```bash
+python -m evals.claim_probes --embedder hash --out ../../docs/evidence/quality/claim-probes-hash.json
+python -m evals.claim_probes --embedder minilm --out ../../docs/evidence/quality/claim-probes-minilm.json
 ```
 
 ## Model gateway
@@ -156,7 +197,7 @@ Backend CI writes the duration to its step summary and retains the event report 
 
 ## A pool of two connections
 
-A slow generation call should leave a database connection available to other requests. Both query endpoints commit the membership lookup before query rewriting and release the retrieval transaction before generation. Memory writes use a fresh transaction. This shortens the time spent holding a connection at the cost of reading from separate snapshots.
+A slow generation call should leave a database connection available to other requests. Both query endpoints commit before query rewriting and release the retrieval transaction before generation. Background evidence capture uses its own session. This shortens the time spent holding a connection at the cost of reading from separate snapshots.
 
 Run `bash scripts/check_attribution.sh` inside `apps/api` with the virtual environment active and Docker available. The drill creates a disposable pgvector database, upgrades to head, reverses three revisions and upgrades again. It submits the same upload concurrently, rejects a conflicting payload, simulates a lost lease, checks a stale claim, retries a dead letter and cancels a running job. Then 24 concurrent turns use a 100 ms provider stub and hash embeddings. Two consumers drain the captured jobs. The message-scoped benchmark measured 24/24 with zero overflow and no checked-out connections at exit. This tests the database path independently of hosted provider latency.
 

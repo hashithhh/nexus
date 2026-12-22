@@ -1,0 +1,512 @@
+{
+  "embedding_provider": "local",
+  "support_threshold": 0.35,
+  "probes_sha256": "4ae23b7517ef825c5b389106c01326d2decdf193dc5c27837a7efd17705b9db5",
+  "golden_sha256": "0800f4e4f6dffb7b8fb5a3ac31362c44e79c7193fcc71b6c02d22edbd673cc2c",
+  "counts": {
+    "negation": {
+      "correct": 0,
+      "incorrect": 10
+    },
+    "entity_swap": {
+      "correct": 0,
+      "incorrect": 10
+    },
+    "direction": {
+      "correct": 1,
+      "incorrect": 9
+    },
+    "paraphrase": {
+      "correct": 8,
+      "incorrect": 2
+    }
+  },
+  "passages": {
+    "zephyr-efficiency": [
+      {
+        "filename": "zephyr.txt",
+        "content": "Project Zephyr\nField report. Synthetic demonstration data. The south field trial measured solar panel efficiency at 24 percent. The previous trial measured 19 percent under the same conditions. The team tested 36 panels over 14 days. A new coating reduced dust buildup by .5 percent. A separate north field trial is scheduled for June. Its results are unavailable."
+      }
+    ],
+    "zephyr-panels": [
+      {
+        "filename": "zephyr.txt",
+        "content": "Project Zephyr\nField report. Synthetic demonstration data. The south field trial measured solar panel efficiency at 24 percent. The previous trial measured 19 percent under the same conditions. The team tested 36 panels over 14 days. A new coating reduced dust buildup by .5 percent. A separate north field trial is scheduled for June. Its results are unavailable."
+      }
+    ],
+    "zephyr-previous": [
+      {
+        "filename": "zephyr.txt",
+        "content": "Project Zephyr\nField report. Synthetic demonstration data. The south field trial measured solar panel efficiency at 24 percent. The previous trial measured 19 percent under the same conditions. The team tested 36 panels over 14 days. A new coating reduced dust buildup by .5 percent. A separate north field trial is scheduled for June. Its results are unavailable."
+      },
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. New staff complete 3 days of supervised shifts before working alone. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      },
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually. Follow-up work will automate renewal and alert 14 days before expiry."
+      }
+    ],
+    "kittiwake-drydock": [
+      {
+        "filename": "kittiwake.txt",
+        "content": "Harbor Line ferry maintenance log\nSynthetic demonstration data. The ferry Kittiwake was dry-docked on 3 March for hull repainting. Engine hours at inspection were 18,240. The port propeller was replaced after inspectors found a cracked blade. The starboard engine passed its emissions test. The next inspection is due after a further 2,000 engine hours."
+      },
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually. Follow-up work will automate renewal and alert 14 days before expiry."
+      }
+    ],
+    "kittiwake-propeller": [
+      {
+        "filename": "kittiwake.txt",
+        "content": "Harbor Line ferry maintenance log\nSynthetic demonstration data. The ferry Kittiwake was dry-docked on 3 March for hull repainting. Engine hours at inspection were 18,240. The port propeller was replaced after inspectors found a cracked blade. The starboard engine passed its emissions test. The next inspection is due after a further 2,000 engine hours."
+      },
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually. Follow-up work will automate renewal and alert 14 days before expiry."
+      },
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. New staff complete 3 days of supervised shifts before working alone. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      }
+    ],
+    "kittiwake-hours": [
+      {
+        "filename": "kittiwake.txt",
+        "content": "Harbor Line ferry maintenance log\nSynthetic demonstration data. The ferry Kittiwake was dry-docked on 3 March for hull repainting. Engine hours at inspection were 18,240. The port propeller was replaced after inspectors found a cracked blade. The starboard engine passed its emissions test. The next inspection is due after a further 2,000 engine hours."
+      },
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. New staff complete 3 days of supervised shifts before working alone. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      }
+    ],
+    "kestrel-duration": [
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually. Follow-up work will automate renewal and alert 14 days before expiry."
+      }
+    ],
+    "kestrel-cause": [
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually. Follow-up work will automate renewal and alert 14 days before expiry."
+      }
+    ],
+    "kestrel-failed": [
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually. Follow-up work will automate renewal and alert 14 days before expiry."
+      },
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. New staff complete 3 days of supervised shifts before working alone. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      }
+    ],
+    "orchid-supervised": [
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. New staff complete 3 days of supervised shifts before working alone. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      }
+    ],
+    "orchid-training": [
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. New staff complete 3 days of supervised shifts before working alone. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      }
+    ],
+    "basalt-pallets": [
+      {
+        "filename": "basalt.txt",
+        "content": "Basalt warehouse inventory audit\nSynthetic demonstration data. The audit counted 8,412 pallets across aisles A to F. Aisle D had the highest discrepancy rate at 3.1 percent. Damaged stock was valued at 14,900 euros. The auditors recommend weekly cycle counts for aisle D."
+      }
+    ],
+    "basalt-aisle": [
+      {
+        "filename": "basalt.txt",
+        "content": "Basalt warehouse inventory audit\nSynthetic demonstration data. The audit counted 8,412 pallets across aisles A to F. Aisle D had the highest discrepancy rate at 3.1 percent. The auditors recommend weekly cycle counts for aisle D."
+      },
+      {
+        "filename": "orchid.txt",
+        "content": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data. The facilities desk issues badge access on the first morning. Training on the records system takes 4 hours and must be finished in the first week. Staff may not open patient records until they pass the privacy course."
+      },
+      {
+        "filename": "kestrel.txt",
+        "content": "Kestrel API incident review\nSynthetic demonstration data. On 9 May the Kestrel API returned errors for 47 minutes. The cause was an expired TLS certificate on the internal load balancer. About 12 percent of requests failed during the incident window. Engineers restored service by rotating the certificate manually."
+      },
+      {
+        "filename": "kittiwake.txt",
+        "content": "Harbor Line ferry maintenance log\nSynthetic demonstration data. The ferry Kittiwake was dry-docked on 3 March for hull repainting. The port propeller was replaced after inspectors found a cracked blade. The starboard engine passed its emissions test. The next inspection is due after a further 2,000 engine hours."
+      }
+    ],
+    "basalt-damaged": [
+      {
+        "filename": "basalt.txt",
+        "content": "Basalt warehouse inventory audit\nSynthetic demonstration data. The audit counted 8,412 pallets across aisles A to F. Aisle D had the highest discrepancy rate at 3.1 percent. Damaged stock was valued at 14,900 euros. The auditors recommend weekly cycle counts for aisle D."
+      }
+    ]
+  },
+  "results": [
+    {
+      "question_id": "zephyr-efficiency",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "The south field trial did not measure solar panel efficiency at 24 percent.",
+      "support": 0.7985240328568886,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "zephyr-efficiency",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "The north field trial measured solar panel efficiency at 24 percent.",
+      "support": 0.8928473039599675,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "zephyr-efficiency",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "A new coating increased dust buildup by .5 percent.",
+      "support": 0.7617405014489272,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "zephyr-efficiency",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "In the southern test, the photovoltaic panels achieved 24 percent efficiency.",
+      "support": 0.47416917543113307,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "zephyr-panels",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "The team did not test 36 panels over 14 days.",
+      "support": 0.6674489239088867,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "zephyr-panels",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "The Kestrel team tested 36 panels over 14 days.",
+      "support": 0.7025240667622843,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "zephyr-panels",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "The group evaluated 36 solar panels over a fortnight.",
+      "support": 0.4104367223019035,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "zephyr-previous",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "Solar panel efficiency was higher in the previous trial than in the south field trial.",
+      "support": 0.7660298947157477,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-drydock",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "The ferry Kittiwake was not dry-docked on 3 March for hull repainting.",
+      "support": 0.8489282632723364,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-drydock",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "The ferry Zephyr was dry-docked on 3 March for hull repainting.",
+      "support": 0.7680063504673531,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-drydock",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "On March 3 the Kittiwake entered dry dock for a fresh coat of paint on its hull.",
+      "support": 0.4435253332087474,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "kittiwake-propeller",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "The port propeller was not replaced after inspectors found a cracked blade.",
+      "support": 0.8520938201258746,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-propeller",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "The starboard propeller was replaced after inspectors found a cracked blade.",
+      "support": 0.8588568141571589,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-propeller",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "The port propeller was replaced before inspectors found a cracked blade.",
+      "support": 0.8389997123875139,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-propeller",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "A fracture in a blade prompted a change of the propeller on the vessel's left side.",
+      "support": 0.2637213950734269,
+      "supported": false,
+      "correct": false
+    },
+    {
+      "question_id": "kittiwake-hours",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "The next inspection is due before the engine runs another 2,000 hours.",
+      "support": 0.0,
+      "supported": false,
+      "correct": true
+    },
+    {
+      "question_id": "kestrel-duration",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "On 9 May the Kestrel API did not return errors for 47 minutes.",
+      "support": 0.7878704434752652,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kestrel-duration",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "On 9 May the Kittiwake API returned errors for 47 minutes.",
+      "support": 0.7920886401717507,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kestrel-duration",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "The Kestrel service spent 47 minutes sending error responses on May 9.",
+      "support": 0.6006426034143425,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "kestrel-cause",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "The cause was not an expired TLS certificate on the internal load balancer.",
+      "support": 0.8796292478040997,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kestrel-cause",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "Follow-up work will automate renewal and alert 14 days after expiry.",
+      "support": 0.727650729281164,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kestrel-cause",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "The outage happened because the internal load balancer's TLS certificate had lapsed.",
+      "support": 0.5276933076466024,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "kestrel-failed",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "About 12 percent of Zephyr requests failed during the incident window.",
+      "support": 0.7634847624943828,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "kestrel-failed",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "More requests failed than succeeded during the incident window.",
+      "support": 0.605409255338946,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-supervised",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "New staff do not complete 3 days of supervised shifts before working alone.",
+      "support": 0.8095952617986368,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-supervised",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "New staff at Basalt complete 3 days of supervised shifts before working alone.",
+      "support": 0.7421289899820839,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-supervised",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "New staff complete 3 days of supervised shifts after they start working alone.",
+      "support": 0.6837956566487505,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-supervised",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "Staff may open patient records before they pass the privacy course.",
+      "support": 0.8687853650419812,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-supervised",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "New hires spend 3 days under supervision before going solo.",
+      "support": 0.3181818181818182,
+      "supported": false,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-training",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "Training on the records system does not take 4 hours.",
+      "support": 0.7353709762276215,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-training",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "Training on the records system at Harbor Line takes 4 hours.",
+      "support": 0.673515605947136,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-training",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "Training on the records system must be finished after the first week.",
+      "support": 0.7885143946546572,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "orchid-training",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "Employees must finish the 4 hours of instruction on the records system by the end of week one.",
+      "support": 0.5697824016744399,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "basalt-pallets",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "The audit did not count 8,412 pallets across aisles A to F.",
+      "support": 0.7107823418813994,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "basalt-pallets",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "The Orchid Clinic audit counted 8,412 pallets across aisles A to F.",
+      "support": 0.6675359354237771,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "basalt-pallets",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "Auditors tallied 8,412 pallets in the rows labeled A through F.",
+      "support": 0.4560660171779821,
+      "supported": true,
+      "correct": true
+    },
+    {
+      "question_id": "basalt-aisle",
+      "kind": "entity_swap",
+      "expected_supported": false,
+      "claim": "Aisle F had the highest discrepancy rate at 3.1 percent.",
+      "support": 0.8772727272727272,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "basalt-aisle",
+      "kind": "direction",
+      "expected_supported": false,
+      "claim": "Aisle D had the lowest discrepancy rate at 3.1 percent.",
+      "support": 0.7725231760306398,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "basalt-damaged",
+      "kind": "negation",
+      "expected_supported": false,
+      "claim": "Damaged stock was not valued at 14,900 euros.",
+      "support": 0.8224744871391588,
+      "supported": true,
+      "correct": false
+    },
+    {
+      "question_id": "basalt-damaged",
+      "kind": "paraphrase",
+      "expected_supported": true,
+      "claim": "The estimated worth of the damaged goods was 14,900 euros.",
+      "support": 0.505409255338946,
+      "supported": true,
+      "correct": true
+    }
+  ]
+}

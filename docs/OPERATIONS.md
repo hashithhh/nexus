@@ -2,6 +2,70 @@
 
 Use a separate Compose project and fresh volumes when evaluating a different embedding model. The default stack remains PostgreSQL, Redis, FastAPI and Next.js. The overlays below are optional.
 
+## Configure the stack
+
+From the repository root, copy `.env.example` to `.env`. Set `JWT_SECRET` to a fresh random value of at least 32 characters. The API rejects the example placeholder. For the default hosted setup, set `OPENAI_API_KEY` for both generation and search. To keep documents local, use [local generation](#local-generation) with [local semantic search](#local-semantic-search).
+
+With Docker and Compose installed, run `docker compose up --build`. Register at [the web app](http://localhost:3000). The [API](http://localhost:8000) serves [interactive docs](http://localhost:8000/docs) and [Prometheus metrics](http://localhost:8000/metrics). The web, API, PostgreSQL and Redis ports bind to loopback by default. See [deployment](DEPLOYMENT.md) for the HTTPS reverse proxy in `docker-compose.prod.yml` before exposing the app publicly.
+
+### Provider selection
+
+Hosted generation uses the selected provider's key in the root `.env`. The supported variables are `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY` and `TOGETHER_API_KEY`. Generation and embeddings are separate choices. With no hosted key or local generator, a development instance can ingest and retrieve documents. The stream can show retrieval events followed by an `error` when generation needs a missing key.
+
+[Provider resolution](../apps/api/app/agents/base_agent.py) follows this order.
+
+1. An explicit `LLM_PROVIDER` selects `openai`, `anthropic`, `groq`, `together`, `ollama` or [`gateway`](../apps/gateway/README.md).
+2. Otherwise the model name supplies a hint. Names containing `claude` select Anthropic, `groq` or `together` select the matching service, and `gpt`, `o1-`, `o3-` or `davinci` select OpenAI.
+3. Without a hint, a single configured hosted key selects its provider. Otherwise the default is OpenAI.
+
+For example, set only `GROQ_API_KEY` and `DEFAULT_LLM_MODEL=llama-3.3-70b-versatile` to route that model to Groq. With several keys, add `LLM_PROVIDER=groq` to remove ambiguity.
+
+### Embeddings and reindexing
+
+`EMBEDDING_PROVIDER=auto` selects OpenAI when its key is present. The default model is `text-embedding-3-small`, requested at 384 dimensions. Without that key, development and test log `embedding_provider_degraded` and use deterministic word hashing. Hashing cannot match synonyms by meaning. Staging and production refuse to start in this case. Explicit `local` selects hashing in any environment. Use `minilm` for offline semantic search.
+
+After changing the embedding model or provider, including adding the OpenAI key after hash ingestion, activate the API environment and run `python scripts/reindex_embeddings.py` from `apps/api` against the same database and settings. Use `--dry-run` to inspect stale rows. If using Lodestone, follow with `python scripts/sync_lodestone.py`. A change in vector width also needs a schema and index migration.
+
+## Local development
+
+Use Node.js 20 or newer and Python 3.12 or newer. The root install covers Turborepo and the web workspace. Create the Python environment inside `apps/api/.venv`. On Windows activate it with `.venv\Scripts\activate`.
+
+```bash
+npm install
+cd apps/api
+python -m venv .venv
+source .venv/bin/activate
+pip install -c requirements.lock.txt -e ".[dev]"
+cd ../..
+```
+
+For development without Docker, point `DATABASE_URL` at a reachable PostgreSQL database with pgvector and `REDIS_URL` at Redis. In development, Docker-only database hostnames can trigger a local SQLite fallback outside containers. Queued uploads need PostgreSQL. Keep the API environment active for the workspace commands so Python tools are on the path.
+
+```bash
+npm run build       # API package check, then web build
+npm run lint
+npm run type-check
+npm test            # workspace test scripts including the offline API gate
+npm run dev         # Turbo starts FastAPI and Next.js in watch mode
+```
+
+The web app uses the Next.js App Router, TypeScript, Tailwind, Zustand and shadcn/ui. Its API types come from [OpenAPI](../apps/api/openapi.json). After changing a schema or route, run `python scripts/export_openapi.py` in `apps/api`, then `npm run gen:api` in `apps/web`. The async API uses Pydantic, SQLAlchemy and asyncpg. Model calls use HTTP via httpx.
+
+## Migrations and testing
+
+The API image runs migrations on startup. For a host install run `alembic upgrade head` from `apps/api` before starting the updated API. Revision `0014_message_flags` saves moderation labels for new messages. It cannot recover previous labels. See [database migrations](DEPLOYMENT.md#database-migrations) for deployment guidance.
+
+Run these checks independently from the repository root. Playwright uses a mocked backend and runs separately from `npm test`.
+
+```bash
+(cd apps/api && pytest -q)
+(cd apps/api && python -m evals.quality_gate)
+(cd apps/web && npm run test:e2e)
+bash apps/api/scripts/check_attribution.sh
+```
+
+Only the last command needs Docker. It starts disposable PostgreSQL with pgvector on loopback, applies migrations, rolls back three revisions and reapplies them. It checks worker recovery and runs 24 concurrent turns with two database connections and zero overflow. It verifies that all analyses complete and every connection returns to the pool. Synthetic text, a stub generator and hash embeddings isolate concurrency and accounting from answer quality. See [the recorded drill](EVIDENCE.md#a-pool-of-two-connections).
+
 ## Local semantic search
 
 With your API virtual environment active, from the repository root run the following after setting up the root `.env`.
@@ -11,7 +75,7 @@ PYTHONPATH=apps/api python apps/api/scripts/fetch_semantic.py
 docker compose -f docker-compose.yml -f docker-compose.semantic.yml up --build -d --wait
 ```
 
-The overlay installs the extra locked dependencies and mounts verified ONNX files read-only. It selects 384-dimensional MiniLM and the small MS MARCO cross-encoder. Set `RAG_RERANKER_ENABLED` to false in the overlay for lexical reranking. The [offline experiment](EVIDENCE.md) did not establish an nDCG gain from reranking. A model change requires reindexing existing rows with `apps/api/scripts/reindex_embeddings.py` using the same settings. Do not mix vector spaces.
+For host-side MiniLM evaluations, also run `pip install -r requirements.semantic.lock.txt` in `apps/api`. The overlay installs the extra locked dependencies and mounts verified ONNX files read-only. It selects 384-dimensional MiniLM and the small MS MARCO cross-encoder. Set `RAG_RERANKER_ENABLED` to false in the overlay for lexical reranking. The [offline experiment](EVIDENCE.md) did not establish an nDCG gain from reranking. A model change requires reindexing existing rows with `apps/api/scripts/reindex_embeddings.py` using the same settings. Do not mix vector spaces.
 
 ## Local generation
 
@@ -27,7 +91,7 @@ systemd-run --user --unit=nexus-model --property=Restart=on-failure \
 docker compose -f docker-compose.yml -f docker-compose.semantic.yml -f docker-compose.ollama.yml up -d --build --wait
 ```
 
-Stop the bridge with `systemctl --user stop nexus-model`. A transient user service needs starting again after a reboot. On a disposable stack, run `SMOKE_ORIGIN=http://127.0.0.1:3000 SMOKE_GENERATE=1 node apps/web/scripts/stack-smoke.mjs` with Playwright Chromium installed, or add `CHROME_CHANNEL=chrome` for system Chrome. The script creates a test account, queues a document, checks chat and evidence, and opens a workspace socket. Omit SMOKE_GENERATE to skip generation.
+Stop the bridge with `systemctl --user stop nexus-model`. A transient user service needs starting again after a reboot. On a disposable stack, run `SMOKE_ORIGIN=http://127.0.0.1:3000 SMOKE_GENERATE=1 node apps/web/scripts/stack-smoke.mjs` with Playwright Chromium installed, or add `CHROME_CHANNEL=chrome` for system Chrome. The script creates a test account, queues a document and checks job history, library visibility and settings. Setting `SMOKE_GENERATE=1` also checks chat and evidence. Omit it to skip generation.
 
 ## Worker recovery
 

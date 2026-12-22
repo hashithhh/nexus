@@ -35,9 +35,14 @@ import re
 import sys
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from app.attribution.engine import CausalAttributionEngine
+    from app.models.attribution import AttributionRetrieval
 
 HERE = Path(__file__).resolve().parent
 GOLDEN = HERE / "golden.json"
@@ -157,7 +162,14 @@ class CaseResult:
     checker: dict[str, bool | None] = field(default_factory=dict)
 
 
-async def run(args: argparse.Namespace) -> dict[str, Any]:
+async def run(
+    args: argparse.Namespace,
+    *,
+    on_answerable: Callable[
+        [str, CausalAttributionEngine, list[AttributionRetrieval]], Awaitable[None]
+    ]
+    | None = None,
+) -> dict[str, Any]:
     from unittest.mock import patch
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -218,8 +230,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
         scorer = CausalAttributionEngine(db)
 
-        async def score(text: str, chunks: list[Any]) -> tuple[int, int]:
-            retrievals = [AttributionRetrieval(id=uuid.uuid4(), content=c.content) for c in chunks]
+        async def score(text: str, retrievals: list[AttributionRetrieval]) -> tuple[int, int]:
             scored = await scorer.score(text, retrievals)
             return len(scored), sum(1 for s in scored if s.supported)
 
@@ -259,22 +270,30 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 if case["source"] in names:
                     result.source_rank = names.index(case["source"]) + 1
                 if kind == "answerable":
+                    retrievals = [
+                        AttributionRetrieval(
+                            id=uuid.uuid4(), content=c.content, document_title=filename(c)
+                        )
+                        for c in chunks
+                    ]
+                    if on_answerable is not None:
+                        await on_answerable(case["id"], scorer, retrievals)
                     result.facts_found = has_facts(answer, case["facts"])
                     if not result.refused:
-                        result.claims, result.claims_supported = await score(answer, chunks)
+                        result.claims, result.claims_supported = await score(answer, retrievals)
                     true_claim = case["evidence"]
                     swapped = swap_first_number(true_claim)
                     off_topic = golden["off_topic_claims"][case["source"]]
-                    total, ok = await score(true_claim, chunks)
+                    total, ok = await score(true_claim, retrievals)
                     result.checker["true_accepted"] = total > 0 and ok == total
-                    total, ok = await score(off_topic, chunks)
+                    total, ok = await score(off_topic, retrievals)
                     result.checker["off_topic_flagged"] = total > 0 and ok < total
                     swaps = [swapped] if swapped is not None else []
                     swaps.extend(case.get("extra_number_swaps", []))
                     if swaps:
                         flagged = []
                         for claim in swaps:
-                            total, ok = await score(claim, chunks)
+                            total, ok = await score(claim, retrievals)
                             flagged.append(total > 0 and ok < total)
                         result.checker["number_swap_flagged"] = all(flagged)
                 results.append(result)
