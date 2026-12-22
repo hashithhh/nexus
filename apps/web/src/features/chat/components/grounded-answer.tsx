@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
  * The answer with its measured groundedness shown inline.
  *
  * Every sentence carries its verdict: green when a source supports it, amber
- * when no source confirms it, red when a source contradicts it. Hovering shows
+ * when no source confirms it, red when a source seems to contradict it. Hovering shows
  * the source text that decided it and its page.
  *
  * Rendered as plain text rather than markdown on purpose. Claim spans are
@@ -53,7 +53,7 @@ const BAND_LABELS: Record<Band, string> = {
   strong: "Supported",
   weak: "Thin evidence",
   unconfirmed: "Not confirmed",
-  contradicted: "Contradicted",
+  contradicted: "Possible conflict",
 };
 
 interface Segment {

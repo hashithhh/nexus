@@ -74,7 +74,7 @@ try {
   await expect(page.getByText(/24( percent|%)/i).first()).toBeVisible({
     timeout: 90000,
   });
-  const explain = page.getByRole("button", { name: /Why this answer/ }).first();
+  const explain = page.getByRole("button", { name: /Check this answer/ }).first();
   await explain.waitFor({ timeout: 30000 });
   await pause(1200);
   await explain.click();

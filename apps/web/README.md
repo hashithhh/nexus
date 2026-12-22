@@ -1,6 +1,6 @@
 # research-web
 
-Next.js 14 frontend for the Multi-Agent AI Research Platform.
+Next.js frontend for Nexus.
 
 ## Run locally
 ```bash

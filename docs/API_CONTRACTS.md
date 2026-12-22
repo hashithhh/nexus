@@ -157,13 +157,12 @@ for that.
 | DELETE | `/api/v1/documents/{id}` | 🔒 Delete document + chunks + embeddings |
 | POST | `/api/v1/documents/search` | 🔒 Semantic chunk search |
 
-## Attribution (Phase 6)
+## Attribution
 
-Causal attribution — which retrieved chunk actually *caused* which sentence, as
-opposed to which chunks were merely retrieved. Measured off the request path
-after a turn completes, so a read shortly after an answer legitimately 404s
-until the measurement lands. Clients should treat that as "not yet", not as an
-error.
+The check behind one answer: a verdict for each claim, the source text that
+decided it, and which passages the claim depends on. It runs after the answer,
+so a read shortly after a turn returns 404 until the check lands. Treat that as
+"not yet", not as an error.
 
 Addressed by the **server's** turn id — the `message_id` on the SSE v2 envelope
 (see [SSE_PROTOCOL.md](SSE_PROTOCOL.md)), which the web client persists as
@@ -171,7 +170,7 @@ Addressed by the **server's** turn id — the `message_id` on the SSE v2 envelop
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/v1/attribution/{message_id}` | 🔒 | Claims for one turn with their measured causes; owner-scoped (a foreign turn reads 404, not 403) |
+| GET | `/api/v1/attribution/{message_id}` | 🔒 | Checked claims for one turn; owner-scoped (a foreign turn reads 404, not 403) |
 
 `GET /api/v1/attribution/{message_id}` →
 
@@ -187,10 +186,18 @@ Addressed by the **server's** turn id — the `message_id` on the SSE v2 envelop
       "char_start": 0, "char_end": 47,
       "support_score": 0.82,
       "supported": true,
+      "verdict": "supported",
+      "checked_by": "entailment",
+      "confidence": 0.98,
+      "evidence": {
+        "text": "The Zephyr solar panel reaches 24 percent efficiency.",
+        "retrieval_id": "…", "chunk_id": "…", "document_id": "…",
+        "filename": "solar.pdf", "page_start": 3, "page_end": 3
+      },
       "sources": [
         {
           "retrieval_id": "…", "chunk_id": "…", "document_id": "…",
-          "filename": "solar.txt",
+          "filename": "solar.pdf", "page_start": 3, "page_end": 3,
           "excerpt": "The Zephyr solar panel reaches 24 percent efficiency.",
           "rank": 0,
           "causal_score": 0.71,
@@ -200,13 +207,17 @@ Addressed by the **server's** turn id — the `message_id` on the SSE v2 envelop
       ]
     }
   ],
-  "unsupported_claim_count": 0
+  "unsupported_claim_count": 0,
+  "contradicted_claim_count": 0
 }
 ```
 
 `char_start`/`char_end` index into `answer`. `rank` is 0 for the strongest
-cause of that claim. `supported: false` means no retrieved chunk backs the
-sentence — the hallucination signal. `necessity` is the support lost when the
+source of that claim. `verdict` is `supported`, `contradicted` or `not_found`,
+and `supported` is true only for the first. `unsupported_claim_count` includes
+contradicted claims. `checked_by` is `entailment`, or `lexical` when the model
+is not installed; a lexical check never returns `contradicted` or `evidence`.
+Page fields are null for files without pages. `necessity` is the support lost when the
 chunk is removed; `sufficiency` is the support it provides alone.
 
 ## Health & observability

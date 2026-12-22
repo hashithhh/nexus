@@ -396,8 +396,7 @@ class DocumentChunkRetriever:
         # query vector. Without this filter, switching EMBEDDING_PROVIDER (or
         # adding an OPENAI_API_KEY, which flips `auto` from hashing to OpenAI)
         # silently scores new query vectors against stale ones from the old
-        # model — the failure CLAUDE.md calls "stale vectors are silently
-        # wrong". Scoped this way the mismatch surfaces as no results plus the
+        # model. Scoped this way the mismatch surfaces as no results plus the
         # warning below, which names the fix.
         where = ["d.owner_id IS NOT NULL", "e.model = :embedding_model"]
         params: dict[str, Any] = {

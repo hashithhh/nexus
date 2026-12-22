@@ -112,7 +112,8 @@ export function AttributionPanel({ messageId }: { messageId: string }) {
         {contradicted > 0 && (
           <Badge variant="destructive" className="ml-0.5">
             <AlertTriangle className="h-2.5 w-2.5" />
-            {contradicted} contradicted
+            {contradicted} possible{" "}
+            {contradicted === 1 ? "conflict" : "conflicts"}
           </Badge>
         )}
         {unconfirmed > 0 && (
@@ -164,7 +165,7 @@ const VERDICTS = {
   },
   contradicted: {
     icon: AlertTriangle,
-    label: "Contradicted by",
+    label: "Possible conflict with",
     className: "text-destructive",
   },
   not_found: {

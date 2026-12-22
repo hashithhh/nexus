@@ -1,6 +1,6 @@
 """Agents router.
 
-Exposes endpoints for querying the multi-agent system, protected by user
+Exposes endpoints for asking questions about documents, protected by user
 authentication. The streaming endpoint speaks the SSE v2 protocol: every
 event carries a ``{type, timestamp, session_id, message_id, payload}``
 envelope and is emitted live as the pipeline reaches each stage.

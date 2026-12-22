@@ -1,6 +1,6 @@
 """Agent schemas for API requests and responses.
 
-Defines Pydantic models for validation of queries sent to the multi-agent system.
+Defines Pydantic models for validation of questions about documents.
 """
 
 from __future__ import annotations

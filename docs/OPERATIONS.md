@@ -4,7 +4,7 @@ Use a separate Compose project and fresh volumes when evaluating a different emb
 
 ## Configure the stack
 
-From the repository root, copy `.env.example` to `.env`. Set `JWT_SECRET` to a fresh random value of at least 32 characters. The API rejects the example placeholder. For the default hosted setup, set `OPENAI_API_KEY` for both generation and search. To keep documents local, use [local generation](#local-generation) with [local semantic search](#local-semantic-search).
+From the repository root, copy `.env.example` to `.env`. Set `JWT_SECRET` to a fresh random value of at least 32 characters. The API rejects the example placeholder. For the default hosted setup, set `OPENAI_API_KEY` for both generation and search. To keep documents local, use [local generation](#local-generation) with [local search models](#local-models-for-search-and-claim-checks).
 
 With Docker and Compose installed, run `docker compose up --build`. Register at [the web app](http://localhost:3000). The [API](http://localhost:8000) serves [interactive docs](http://localhost:8000/docs) and [Prometheus metrics](http://localhost:8000/metrics). The web, API, PostgreSQL and Redis ports bind to loopback by default. See [deployment](DEPLOYMENT.md) for the HTTPS reverse proxy in `docker-compose.prod.yml` before exposing the app publicly.
 
@@ -22,7 +22,7 @@ For example, set only `GROQ_API_KEY` and `DEFAULT_LLM_MODEL=llama-3.3-70b-versat
 
 ### Embeddings and reindexing
 
-`EMBEDDING_PROVIDER=auto` selects OpenAI when its key is present. The default model is `text-embedding-3-small`, requested at 384 dimensions. Without that key, development and test log `embedding_provider_degraded` and use deterministic word hashing. Hashing cannot match synonyms by meaning. Staging and production refuse to start in this case. Explicit `local` selects hashing in any environment. Use `minilm` for offline semantic search.
+`EMBEDDING_PROVIDER=auto` selects OpenAI when its key is present. The default model is `text-embedding-3-small`, requested at 384 dimensions. Without that key it uses the [local MiniLM model](#local-models-for-search-and-claim-checks) when its files are installed. With neither, development and test log `embedding_provider_degraded` and use deterministic word hashing, which cannot match synonyms. Staging and production refuse to start in that case. Explicit `local` selects hashing in any environment.
 
 After changing the embedding model or provider, including adding the OpenAI key after hash ingestion, activate the API environment and run `python scripts/reindex_embeddings.py` from `apps/api` against the same database and settings. Use `--dry-run` to inspect stale rows. If using Lodestone, follow with `python scripts/sync_lodestone.py`. A change in vector width also needs a schema and index migration.
 
@@ -66,7 +66,9 @@ bash apps/api/scripts/check_attribution.sh
 
 Only the last command needs Docker. It starts disposable PostgreSQL with pgvector on loopback, applies migrations, rolls back three revisions and reapplies them. It checks worker recovery and runs 24 concurrent turns with two database connections and zero overflow. It verifies that all analyses complete and every connection returns to the pool. Synthetic text, a stub generator and hash embeddings isolate concurrency and accounting from answer quality. See [the recorded drill](EVIDENCE.md#a-pool-of-two-connections).
 
-## Local semantic search
+## Local models for search and claim checks
+
+One download installs three small ONNX models that run on the CPU: MiniLM for search, a cross-encoder for reranking and an entailment model for claim checks. Every file is checked against a pinned hash.
 
 With your API virtual environment active, from the repository root run the following after setting up the root `.env`.
 
@@ -75,7 +77,7 @@ PYTHONPATH=apps/api python apps/api/scripts/fetch_semantic.py
 docker compose -f docker-compose.yml -f docker-compose.semantic.yml up --build -d --wait
 ```
 
-For host-side MiniLM evaluations, also run `pip install -r requirements.semantic.lock.txt` in `apps/api`. The overlay installs the extra locked dependencies and mounts verified ONNX files read-only. It selects 384-dimensional MiniLM and the small MS MARCO cross-encoder. Set `RAG_RERANKER_ENABLED` to false in the overlay for lexical reranking. The [offline experiment](EVIDENCE.md) did not establish an nDCG gain from reranking. A model change requires reindexing existing rows with `apps/api/scripts/reindex_embeddings.py` using the same settings. Do not mix vector spaces.
+For host-side MiniLM evaluations, also run `pip install -r requirements.semantic.lock.txt` in `apps/api`. The overlay installs the extra locked dependencies and mounts verified ONNX files read-only. It selects 384-dimensional MiniLM, the small MS MARCO cross-encoder and the entailment check. `CLAIM_CHECK=auto` uses the entailment model when it is installed and compares words otherwise. The compose overlay requires it. Set `RAG_RERANKER_ENABLED` to false in the overlay for lexical reranking. The [offline experiment](EVIDENCE.md) did not establish an nDCG gain from reranking. A model change requires reindexing existing rows with `apps/api/scripts/reindex_embeddings.py` using the same settings. Do not mix vector spaces.
 
 ## Local generation
 

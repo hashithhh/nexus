@@ -1,5 +1,5 @@
 # =============================================================================
-# Multi-Agent AI Research Platform — top-level Docker Compose
+# Nexus — top-level Docker Compose
 # Used by developers for `docker compose up` from the repo root.
 # =============================================================================
 name: research-platform

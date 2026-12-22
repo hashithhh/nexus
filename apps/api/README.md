@@ -1,6 +1,6 @@
 # research-api
 
-FastAPI backend for the Multi-Agent AI Research Platform.
+FastAPI backend for Nexus.
 
 ## Run locally
 ```bash

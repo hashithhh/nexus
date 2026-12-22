@@ -171,7 +171,7 @@ function MessageImpl({
                   >
                     <ShieldCheck className="h-3.5 w-3.5" />
                     {contradicted > 0
-                      ? `${contradicted} contradicted`
+                      ? `${contradicted} possible ${contradicted === 1 ? "conflict" : "conflicts"}`
                       : flagged > 0
                         ? `${flagged} not confirmed`
                         : "Checked"}

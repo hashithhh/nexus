@@ -8,6 +8,7 @@ services:
     environment:
       EMBEDDING_PROVIDER: minilm
       MINILM_DIR: /models
+      CLAIM_CHECK: entailment
       RAG_RERANKER_ENABLED: "true"
     volumes:
       - ${NEXUS_MODEL_DIR:-${HOME}/.cache/nexus/minilm}:/models:ro

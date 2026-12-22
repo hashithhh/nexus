@@ -61,7 +61,7 @@ try {
       timeout: 90000,
     });
     await expect(
-      page.getByRole("button", { name: /Why this answer/i }).first(),
+      page.getByRole("button", { name: /Check this answer/i }).first(),
     ).toBeVisible({ timeout: 30000 });
     await page.getByRole("link", { name: "Activity", exact: true }).click();
     await expect(page.getByText("Evidence analysis").first()).toBeVisible();

@@ -1,15 +1,14 @@
 # Architecture
 
-> Current as of 2026-12-19 · [Operations](OPERATIONS.md) · [Evidence](EVIDENCE.md) · [SSE protocol](SSE_PROTOCOL.md) · [Deployment](DEPLOYMENT.md) · [Helm chart](../deploy/helm/nexus/README.md)
+> Current as of 2026-12-22 · [Operations](OPERATIONS.md) · [Evidence](EVIDENCE.md) · [SSE protocol](SSE_PROTOCOL.md) · [Deployment](DEPLOYMENT.md) · [Helm chart](../deploy/helm/nexus/README.md)
 
 Nexus answers questions about documents you upload and shows, claim by claim,
-which passages support the answer and which claims nothing supports.
+whether the documents support it, seem to contradict it, or do not settle it.
 
 ## Goals
 
-- **Checkable answers.** Every claim in an answer carries a support score
-  against the passages retrieved for it, so a reader can see what is grounded
-  and what is not.
+- **Checkable answers.** Every claim in an answer gets a verdict against the
+  passages retrieved for it, with the sentence and page that decided it.
 - **Runs on local models.** Answers can come from Ollama or llama.cpp through
   the model gateway, as well as from OpenAI or Anthropic.
 - **Measured, not asserted.** Retrieval, refusals and the evidence checker are
@@ -105,23 +104,29 @@ fail, because of work that only observes it.
 | `app/core` | settings (fail fast on bad config), logging, tracing, metrics, security, rate limiting, cache |
 | `app/api/routers` | `auth`, `agents`, `documents`, `sessions`, `attribution`, `jobs`, `admin`, `health` |
 | `app/agents` | `ManagerAgent`, `ResearchAgent`, provider resolution and calls, resilience (deadlines, breakers) |
-| `app/rag` | extraction, section-aware chunking, embeddings, hybrid retrieval, context assembly, optional Lodestone vector backend |
-| `app/attribution` | claim splitting, per-claim support, necessity/sufficiency per chunk ([ADR-0004](adr/0004-causal-attribution.md)) |
+| `app/rag` | extraction with PDF page positions, section-aware chunking, embeddings, hybrid retrieval, context assembly, optional Lodestone vector backend |
+| `app/attribution` | claim splitting, a verdict and quoted evidence per claim ([ADR-0008](adr/0008-entailment-claim-check.md)), necessity/sufficiency per chunk ([ADR-0004](adr/0004-causal-attribution.md)) |
 | `app/services/jobs.py` | durable job queue and the worker entry point |
 | `apps/gateway` | model gateway: per-backend admission, health probes, least-expected-latency routing, fallback before the first token |
 | `apps/api/evals` | quality gate over a fixed question set |
 
 ## Evidence checking
 
-The claim scorer (`app/attribution/engine.py`) splits an answer into claims and
-scores each against the retrieved passages. Support blends lexical coverage
-(IDF-weighted, so names and figures count most) with embedding similarity.
-It is then scaled by the share of the claim's numbers that appear in the
-passages. A claim is supported when the blend clears
-`attribution_support_threshold` and every number it states appears. For each
-chunk the engine also measures necessity (how much support drops without it)
-and sufficiency (how much it supports alone), so duplicated evidence and
-decorative citations show up as such.
+A background worker splits an answer into claims and checks each one against
+the passages the model was given.
+
+1. **Verdict** (`app/attribution/entailment.py`). A small entailment model on
+   the CPU reads the claim beside each passage sentence, then beside each pair
+   of neighbouring sentences. The claim is *supported*, *contradicted* or *not
+   found*. A claim is never supported if one of its numbers is missing from the
+   passages. The deciding sentence and its PDF page are stored with the claim.
+2. **Contribution** (`app/attribution/engine.py`). Word overlap, weighted
+   towards names and figures, and embedding similarity show which passages
+   matter to the claim. *Necessity* is how much the score drops without a
+   passage. *Sufficiency* is how much it supports alone.
+
+Without the model files, the contribution score also gives the verdict, and it
+cannot detect contradictions. Each claim stores which method checked it.
 
 ## Data ownership
 

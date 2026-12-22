@@ -2,8 +2,8 @@
 
 Date: 2026-08-03
 Status: Accepted in part. The learned ranking (sections 4–7) was removed on
-2026-12-19 after it showed no measured gain; see ROADMAP "Focus on document
-evidence". Claim-level attribution remains.
+2026-12-19 after it showed no measured gain. Claim-level attribution remains.
+[ADR-0008](0008-entailment-claim-check.md) replaced the word-overlap verdict.
 
 ## Context
 
@@ -79,8 +79,7 @@ switched on.
 **9. Benchmark (`attribution/benchmark.py`).** Aggregates that replay over every
 measured run into precision@k, MRR and mean contributor rank, before and after.
 This is the milestone that decides whether the preceding eight were worth
-building. Its limits are documented in [PHASE6_BENCHMARK.md](../PHASE6_BENCHMARK.md)
-and are not incidental: the labels are self-generated, only re-ranking is
+building. Its limits are not incidental: the labels are self-generated, only re-ranking is
 scored, and the comparison is retrospective rather than a true A/B.
 
 ## Consequences

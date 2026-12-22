@@ -129,7 +129,7 @@ passages. The result gives no evidence that the checker caught “before”
 replacing “after”.
 
 Run from `apps/api` with the API environment active. MiniLM needs the
-[local model files](OPERATIONS.md#local-semantic-search) and semantic dependencies.
+[local model files](OPERATIONS.md#local-models-for-search-and-claim-checks) and semantic dependencies.
 
 ```bash
 python -m evals.claim_probes --embedder hash --out ../../docs/evidence/quality/claim-probes-hash.json

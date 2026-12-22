@@ -74,7 +74,7 @@ test("marks each sentence supported, contradicted or not confirmed", async ({
 
   // The worst verdict is visible without opening anything.
   const toggle = page.getByRole("button", {
-    name: "1 contradicted",
+    name: "1 possible conflict",
     exact: true,
   });
   await expect(toggle).toBeVisible();
@@ -99,7 +99,7 @@ test("marks each sentence supported, contradicted or not confirmed", async ({
 
   await page.getByRole("button", { name: /Check this answer/ }).click();
   await expect(
-    page.getByText("Contradicted by memory-survey.pdf, p. 3"),
+    page.getByText("Possible conflict with memory-survey.pdf, p. 3"),
   ).toBeVisible();
   await expect(page.getByText(/^Not confirmed\. Check the sources/)).toBeVisible();
 });
