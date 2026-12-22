@@ -70,14 +70,14 @@ Only the last command needs Docker. It starts disposable PostgreSQL with pgvecto
 
 One download installs three small ONNX models that run on the CPU: MiniLM for search, a cross-encoder for reranking and an entailment model for claim checks. Every file is checked against a pinned hash.
 
-With your API virtual environment active, from the repository root run the following after setting up the root `.env`.
+The API image includes them. Build with `--build-arg WITH_SEMANTIC=false` for a smaller image without them. To run the API or the evaluations on the host, install them once from `apps/api`.
 
 ```bash
-PYTHONPATH=apps/api python apps/api/scripts/fetch_semantic.py
-docker compose -f docker-compose.yml -f docker-compose.semantic.yml up --build -d --wait
+PYTHONPATH=. python scripts/fetch_semantic.py
+pip install -r requirements.semantic.lock.txt
 ```
 
-For host-side MiniLM evaluations, also run `pip install -r requirements.semantic.lock.txt` in `apps/api`. The overlay installs the extra locked dependencies and mounts verified ONNX files read-only. It selects 384-dimensional MiniLM, the small MS MARCO cross-encoder and the entailment check. `CLAIM_CHECK=auto` uses the entailment model when it is installed and compares words otherwise. The compose overlay requires it. Set `RAG_RERANKER_ENABLED` to false in the overlay for lexical reranking. The [offline experiment](EVIDENCE.md) did not establish an nDCG gain from reranking. A model change requires reindexing existing rows with `apps/api/scripts/reindex_embeddings.py` using the same settings. Do not mix vector spaces.
+`CLAIM_CHECK=auto` uses the entailment model when it is installed and compares words otherwise. Set `CLAIM_CHECK=entailment` to fail instead of falling back. Set `RAG_RERANKER_ENABLED=true` to use the cross-encoder. The [offline experiment](EVIDENCE.md) did not establish an nDCG gain from reranking. A model change requires reindexing existing rows with `apps/api/scripts/reindex_embeddings.py` using the same settings. Do not mix vector spaces.
 
 ## Local generation
 
@@ -90,7 +90,7 @@ install -d -m 700 "$HOME/.local/state/nexus-model"
 install -d -m 755 "$OLLAMA_SOCKET_DIR"
 systemd-run --user --unit=nexus-model --property=Restart=on-failure \
   /usr/bin/socat "UNIX-LISTEN:$OLLAMA_SOCKET_DIR/ollama.sock,fork,mode=0666,unlink-early" TCP:127.0.0.1:11434
-docker compose -f docker-compose.yml -f docker-compose.semantic.yml -f docker-compose.ollama.yml up -d --build --wait
+docker compose -f docker-compose.yml -f docker-compose.ollama.yml up -d --build --wait
 ```
 
 Stop the bridge with `systemctl --user stop nexus-model`. A transient user service needs starting again after a reboot. On a disposable stack, run `SMOKE_ORIGIN=http://127.0.0.1:3000 SMOKE_GENERATE=1 node apps/web/scripts/stack-smoke.mjs` with Playwright Chromium installed, or add `CHROME_CHANNEL=chrome` for system Chrome. The script creates a test account, queues a document and checks job history, library visibility and settings. Setting `SMOKE_GENERATE=1` also checks chat and evidence. Omit it to skip generation.

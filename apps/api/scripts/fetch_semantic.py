@@ -6,9 +6,7 @@ import tempfile
 from pathlib import Path
 from urllib.request import urlopen
 
-from app.attribution.entailment import ASSETS as ENTAILMENT
-from app.rag.embeddings.minilm import ASSETS
-from app.rag.retrieval.onnx_ranker import ASSETS as RANKER
+from app.model_assets import EMBEDDER, ENTAILMENT, RERANKER
 
 SCIFACT = "536e14446a0ba56ed1398ab1055f39fe852686ecad24a6306c80c490fa8e0165"
 
@@ -35,8 +33,8 @@ def main():
     parser.add_argument("--scifact", action="store_true")
     args = parser.parse_args()
     for model, folder, assets in [
-        ("Xenova/all-MiniLM-L6-v2", args.directory, ASSETS),
-        ("Xenova/ms-marco-MiniLM-L-6-v2", args.directory / "ranker", RANKER),
+        ("Xenova/all-MiniLM-L6-v2", args.directory, EMBEDDER),
+        ("Xenova/ms-marco-MiniLM-L-6-v2", args.directory / "ranker", RERANKER),
         ("cross-encoder/nli-deberta-v3-xsmall", args.directory / "entailment", ENTAILMENT),
     ]:
         for name, digest in assets.items():

@@ -6,6 +6,7 @@ use the real model and are skipped when it is not installed.
 
 from __future__ import annotations
 
+import os
 import uuid
 from pathlib import Path
 
@@ -117,8 +118,9 @@ def test_auto_works_without_the_files_but_refuses_altered_ones(settings_env) -> 
     pytest.importorskip("onnxruntime")
     (directory / "entailment").mkdir()
     (directory / "entailment" / "model_quint8_avx2.onnx").write_bytes(b"not the pinned model")
-    with pytest.raises(ValueError, match="incorrect entailment asset"):
+    with pytest.raises(ValueError, match="incorrect model file"):
         entailment.get_entailment_model()
+    assert os.environ["ORT_DISABLE_TELEMETRY"] == "1"
 
 
 @pytest.mark.skipif(not INSTALLED.is_dir(), reason="run scripts/fetch_semantic.py")

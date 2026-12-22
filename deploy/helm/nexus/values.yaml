@@ -50,8 +50,8 @@ api:
   # With a dedicated worker Deployment, the API always uses zero.
   jobWorkers: 2
   resources:
-    requests: {cpu: 250m, memory: 512Mi}
-    limits: {memory: 1Gi}
+    requests: {cpu: 250m, memory: 768Mi}
+    limits: {memory: 2Gi}
   pdb:
     minAvailable: 1
 
@@ -60,8 +60,8 @@ api:
 worker:
   enabled: true
   resources:
-    requests: {cpu: 250m, memory: 512Mi}
-    limits: {memory: 1Gi}
+    requests: {cpu: 250m, memory: 768Mi}
+    limits: {memory: 2Gi}
   # Without KEDA, run this many workers.
   replicas: 1
   keda:

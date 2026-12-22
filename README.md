@@ -1,46 +1,59 @@
 # Nexus
 
-Nexus answers questions about your documents and lets you open each claim to see which passages support it.
+Ask questions about your documents, then see which sentences of the answer the documents support.
 
-![Nexus chat with the document upload control and suggested research questions](docs/screenshots/workspace.png)
+![An answer in Nexus with each sentence checked against its source](docs/screenshots/answer.png)
 
-*Local production build with a test account.*
+*A real answer from a local 4B model about the two sample PDFs in this repository.*
 
-## Measured results
+## What it does
 
-- **Finding evidence.** On [300 SciFact questions](docs/EVIDENCE.md#retrieval-quality), combining keyword search with MiniLM ranked relevant papers higher on average than keyword search alone. The comparison with MiniLM alone was inconclusive. The test ranked titles and abstracts. It didn’t measure the quality of generated answers.
-- **Checking numbers.** The [offline quality gate](docs/EVIDENCE.md#quality-gate) accepted all 14 original sentences and flagged every changed number across 12 questions. These examples come from five short, invented documents where the answer usually fits in a single sentence.
-- **Missing contradictions.** In a [fixed set of 40 claims](docs/EVIDENCE.md#claim-checker-blind-spots), the checker accepted 29 of 30 unsupported claims with hash embeddings and all 30 with MiniLM, including every negation and entity swap.
-- **Handling a burst of uploads.** In a [local Kubernetes test](docs/EVIDENCE.md#kubernetes-and-keda), workers scaled from zero to four by the 22.5-second sample and completed all 100 jobs. The first run exposed a database lock that stalled uploads while workers saved documents. The repeat run needed no upload retries. This was a single local cluster.
+1. **Finds the passages.** Upload PDF, text or Markdown files. Nexus combines keyword and meaning-based search and gives the model the best passages.
+2. **Answers with sources.** Every citation opens the passage, with its page number.
+3. **Checks its own answer.** A background worker compares each sentence with the passages. It marks the sentence as supported, not confirmed or a possible conflict, and quotes the source text that decided it.
 
-## How Nexus checks an answer
+It runs with hosted models, or fully on your own machine.
 
-1. **Find passages.** Nexus combines keyword and vector search across your documents. It uses recent chat history to interpret follow-up questions. When you ask about a document and search finds no relevant passage, the prompt asks the model to say so.
-2. **Score each claim.** Nexus fits excerpts into the model’s input budget and uses those same excerpts for citations and review. After the answer arrives, a background worker splits it into claims, compares words and embeddings, and checks that the passages contain the numbers in each claim.
-3. **Inspect a claim.** Open a highlighted sentence to see its strongest matching passage and how much the support score drops when Nexus removes that passage from the check. A high score can survive a change in meaning. Read the source to check who did what, when and to whom.
+## Results
+
+| Question | Result | Test |
+| --- | --- | --- |
+| Does it catch false claims? | **57 of 60** flagged. The earlier word-matching checker flagged 14. | [100 claims](docs/EVIDENCE.md#claim-checks), written before the checker was run |
+| Can you trust "supported"? | **85%** of accepted scientific claims were right, up from 51% | [340 expert-labelled pairs](docs/EVIDENCE.md#claim-checks) from SciFact |
+| Does it recover from a crash? | A second worker finished the job of a worker that was killed | [Recovery drill](docs/EVIDENCE.md#worker-crash-recovery) |
+| Does it scale with load? | Workers went from 0 to 4 and finished all 100 uploads | [Local Kubernetes run](docs/EVIDENCE.md#kubernetes-and-keda) |
+
+The checker is cautious. It leaves many correct rewordings as "not confirmed", and some conflict flags are wrong, so it always shows the source. [Known limits](docs/ROADMAP.md#known-limits)
 
 ## Architecture
 
 ```text
-Next.js chat ── HTTP ──→ FastAPI ──┬── PostgreSQL + pgvector ↔ workers
-             ←── SSE ────┘          ├── Redis for caching and rate limits
-                                   └── Hosted model, Ollama or model gateway
+Next.js ── HTTP ──→ FastAPI ──┬── PostgreSQL + pgvector ←── workers
+        ←── SSE ────┘         ├── Redis (cache, rate limits)   ingest files
+                              └── OpenAI, Anthropic or         check claims
+                                  model gateway → Ollama, llama.cpp
 ```
 
-FastAPI sends progress updates and answer text to the browser through server-sent events (SSE). PostgreSQL stores documents, conversations, jobs and evidence. Each account has its own library. The optional gateway queues requests and can switch between Ollama and llama.cpp until the first token reaches the caller.
+- **One database.** PostgreSQL holds documents, vectors and the job queue, so a job and its result commit together.
+- **Leased jobs.** If a worker dies, its lease expires and another worker takes the job.
+- **Small models on the CPU.** Search, reranking and claim checks use ONNX models with pinned hashes. No GPU is needed for them.
+- **Model gateway.** It queues requests and switches to another backend until the first token arrives.
 
-## Quick start
+[Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/adr/)
 
-Install Docker with Compose. From the repository root, run `cp .env.example .env` and follow the [configuration guide](docs/OPERATIONS.md#configure-the-stack) to set the signing secret and choose hosted or local models. For the default hosted setup, start the stack with `docker compose up --build`.
+## Try it
 
-Register at [localhost:3000](http://localhost:3000). In **Activity**, queue [Zephyr.txt](docs/demo/Zephyr.txt) for upload. Once it finishes, ask in **Chat** what efficiency the south field trial measured. Open **Why this answer** and look for “24 percent” in the report. Then ask about the north trial. Its results are unavailable. Check whether the answer preserves that distinction.
+You need Docker.
 
-## Links
+```bash
+cp .env.example .env      # set JWT_SECRET, and OPENAI_API_KEY for hosted answers
+docker compose up --build
+```
 
-[Measurements and raw data](docs/EVIDENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Design decisions](docs/adr/) · [Roadmap](docs/ROADMAP.md)
+Open [localhost:3000](http://localhost:3000), create an account and choose **Try the samples**. Nexus adds two short PDFs that disagree about the same product and asks about them. To keep everything on your machine, use [local generation](docs/OPERATIONS.md#local-generation).
 
-[Development and testing](docs/OPERATIONS.md#local-development) · [Deployment](docs/DEPLOYMENT.md) · [Model gateway](apps/gateway/README.md) · [Kubernetes](deploy/helm/nexus/README.md)
+## More
 
-[API contracts](docs/API_CONTRACTS.md) · [Streaming protocol](docs/SSE_PROTOCOL.md) · [Frontend design history](docs/NEXUS_FRONTEND_SPEC.md) · [Mobile view](docs/screenshots/mobile.png) · [Job history](docs/screenshots/activity.png)
+[Evidence and raw data](docs/EVIDENCE.md) · [Run and develop](docs/OPERATIONS.md) · [Deploy](docs/DEPLOYMENT.md) · [Kubernetes](deploy/helm/nexus/README.md) · [Model gateway](apps/gateway/README.md) · [API](docs/API_CONTRACTS.md) · [Streaming protocol](docs/SSE_PROTOCOL.md) · [Roadmap](docs/ROADMAP.md)
 
 Proprietary. All rights reserved.

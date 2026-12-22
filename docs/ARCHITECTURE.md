@@ -160,3 +160,5 @@ cannot detect contradictions. Each claim stores which method checked it.
 - Passwords are bcrypt-hashed. Credential endpoints are rate limited.
 - Security-relevant actions are written to an append-only audit log.
 - Secrets are never logged.
+- Local models verify a pinned hash before loading, and ONNX Runtime's usage reporting to
+  Microsoft, on by default in its official builds, is turned off (`app/model_assets.py`).

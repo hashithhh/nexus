@@ -53,6 +53,9 @@ adds a second swap for a leading decimal. The gate counts a question as
 passing the number check only if it flags every swap.
 Any regression against the committed baseline fails the build.
 
+CI checks claims by comparing words, so the build needs no model download. The
+entailment check has its own [measurements](#claim-checks).
+
 In CI the model is a deterministic extractive stand-in (the retrieved sentence
 sharing the most terms with the question), so the gate catches regressions in
 retrieval, prompting and scoring without model variance. The same command with
@@ -97,43 +100,75 @@ python -m evals.quality_gate --update-baseline     # accept an intended change
 python -m evals.quality_gate --live --gateway-url http://127.0.0.1:8080 --verbose
 ```
 
-## Claim checker blind spots
+## Claim checks
 
-[Fixed claims and labels](../apps/api/evals/claim_probes.json) · [Runner](../apps/api/evals/claim_probes.py) · [Hash results](evidence/quality/claim-probes-hash.json) · [MiniLM results](evidence/quality/claim-probes-minilm.json)
+[Decision](adr/0008-entailment-claim-check.md) · [Held-out claims](../apps/api/evals/heldout.json) · [Before](evidence/quality/heldout-before.json) · [After](evidence/quality/heldout-after.json) · SciFact [before](evidence/quality/scifact-claims-lexical.json) and [after](evidence/quality/scifact-claims-entailment.json)
 
-We fixed 40 claims and their labels before scoring and made no label changes.
-For each embedding provider, the offline gate retrieved passages for the
-original question. The [production scorer](../apps/api/app/attribution/engine.py)
-checked each claim against those passages at the default 0.35 threshold.
-Both runs retrieved the intended source for all 14 questions. These counts
-describe five short synthetic documents and have no CI target.
+The first checker compared words and embeddings. On 40 fixed claims it accepted
+29 of 30 false ones with hash embeddings and all 30 with MiniLM. It could not
+see a negation or a swapped name. A small entailment model now gives the
+verdict. It was tested twice on claims that played no part in choosing it.
 
-| Probe | Expected | Hash accepted | Hash flagged | MiniLM accepted | MiniLM flagged |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Negation | Flag | 10 | 0 | 10 | 0 |
-| Swapped entity | Flag | 10 | 0 | 10 | 0 |
-| Reversed direction | Flag | 9 | 1 | 10 | 0 |
-| True paraphrase | Accept | 8 | 2 | 9 | 1 |
+**Held-out set.** 100 claims about six invented documents of about 250 words,
+two of which disagree. 40 claims are true and 60 are false. The set was
+committed before any checker scored it, and the final rules ran on it once.
+Each claim is checked against the passages that its question retrieved.
 
-The checker cannot reliably detect contradictions, tell which entity a
-fact belongs to or follow the order of events. It drops “not” when comparing
-terms. Both runs accepted the claim that the north trial measured 24 percent,
-even though the report gives that figure only for the south trial.
-Both rejected a correct paraphrase that called the port side the left side.
+| | Words and embeddings | Entailment model |
+| --- | ---: | ---: |
+| False claims flagged | 14/60 | **57/60** |
+| True claims accepted | **33/40** | 26/40 |
+| Accepted claims that are true | 33/79 | **26/29** |
 
-Even the one flagged reversal came from the number check. The ferry log says
-“2,000 engine hours” and the claim says “2,000 hours”. The checker pairs a
-number with the next word. Hash also retrieved a clinic policy with “4 hours”,
-so the only explicit pairing with “hours” disagreed. MiniLM retrieved different
-passages. The result gives no evidence that the checker caught “before”
-replacing “after”.
+| Kind of claim | Total | Flagged before | Flagged after |
+| --- | ---: | ---: | ---: |
+| Negation | 16 | 3 | 14 |
+| Swapped name | 13 | 0 | 13 |
+| Swapped roles | 8 | 0 | 7 |
+| Changed number | 5 | 5 | 5 |
+| Changed quantity word | 3 | 0 | 3 |
+| Not in the document | 15 | 6 | 15 |
+| True, close to the text | 20 | 0 | 2 |
+| True, reworded | 20 | 7 | 12 |
 
-Run from `apps/api` with the API environment active. MiniLM needs the
-[local model files](OPERATIONS.md#local-models-for-search-and-claim-checks) and semantic dependencies.
+The three false claims it accepted are "Average sleep did not rise in the light
+therapy group", "Short holiday lets are allowed" and two scrap rates given to
+the wrong production lines.
+
+**SciFact.** 340 pairs from the dev split of
+[SciFact](https://github.com/allenai/scifact): a real scientific claim, a paper
+abstract and an expert label. Thresholds were chosen on a sample of the train
+split only.
+
+| | Words and embeddings | Entailment model |
+| --- | ---: | ---: |
+| Contradicted claims accepted | 56/71 | **7/71** |
+| Unsettled claims accepted | 54/131 | **4/131** |
+| Supported claims accepted | **116/138** | 60/138 |
+| Accepted claims that are supported | 116/226 (51%) | **60/71 (85%)** |
+
+**What this means.** "Supported" can now be trusted far more often, and the cost
+is caution: many correct rewordings are left as "not confirmed". The conflict
+flag is weaker. On the held-out set 37 of 38 were real contradictions, but on
+SciFact only 26 of 46 were. The interface therefore says "possible conflict" and
+quotes the sentence, so the reader decides.
+
+The same author wrote the held-out documents, the claims and the checker's
+rules. SciFact does not have that weakness. A check takes about half a second
+per claim on a laptop CPU, in a background worker.
+
+The [40 older claims](../apps/api/evals/claim_probes.json) helped to choose the
+model, so its result on them is not a test: all 30 false claims flagged and 8 of
+10 paraphrases accepted ([hash](evidence/quality/claim-probes-hash.json),
+[MiniLM](evidence/quality/claim-probes-minilm.json),
+[entailment](evidence/quality/claim-probes-entailment.json)).
+
+Run from `apps/api` with the
+[local models](OPERATIONS.md#local-models-for-search-and-claim-checks) installed.
 
 ```bash
-python -m evals.claim_probes --embedder hash --out ../../docs/evidence/quality/claim-probes-hash.json
-python -m evals.claim_probes --embedder minilm --out ../../docs/evidence/quality/claim-probes-minilm.json
+python -m evals.heldout --check entailment --out /tmp/heldout.json
+python -m evals.scifact_claims --data <scifact/data> --split dev --check entailment
 ```
 
 ## Model gateway

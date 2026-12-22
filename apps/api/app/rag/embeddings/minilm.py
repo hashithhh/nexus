@@ -3,18 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import threading
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from app.model_assets import EMBEDDER
+from app.model_assets import load_model as load_files
 from app.rag.embeddings.service import EmbeddingError
-
-ASSETS = {
-    "model_quantized.onnx": "afdb6f1a0e45b715d0bb9b11772f032c399babd23bfc31fed1c170afc848bdb1",
-    "tokenizer.json": "da0e79933b9ed51798a3ae27893d3c5fa4a201126cef75586296df9b4d2c62a0",
-}
 
 
 class MiniLM:
@@ -23,23 +19,11 @@ class MiniLM:
 
     def __init__(self, directory: Path) -> None:
         try:
-            import onnxruntime as ort
-            from tokenizers import Tokenizer
+            self.tokenizer, self.session = load_files(directory, EMBEDDER, max_length=256)
         except ImportError as exc:
             raise EmbeddingError("Install research-api[semantic] for MiniLM") from exc
-        for name, digest in ASSETS.items():
-            path = directory / name
-            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                raise EmbeddingError(f"Missing or incorrect MiniLM asset: {path}")
-        self.tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
-        self.tokenizer.enable_truncation(max_length=256)
-        self.tokenizer.enable_padding()
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
-        options.inter_op_num_threads = 1
-        self.session = ort.InferenceSession(
-            str(directory / "model_quantized.onnx"), options, providers=["CPUExecutionProvider"]
-        )
+        except ValueError as exc:
+            raise EmbeddingError(str(exc)) from exc
         self._lock = threading.Lock()
 
     def _batch(self, texts: list[str]) -> list[list[float]]:

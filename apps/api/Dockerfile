@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1.7
 # Backend image. Build context is the repo root (see docker-compose.yml).
+# The small CPU models for search, reranking and claim checks. A separate stage
+# keeps the download cached until the pinned file list changes.
+FROM python:3.12-slim AS models
+ARG WITH_SEMANTIC=true
+WORKDIR /src
+COPY apps/api/app/__init__.py apps/api/app/model_assets.py ./app/
+COPY apps/api/scripts/fetch_semantic.py ./scripts/
+RUN mkdir /models \
+    && if [ "$WITH_SEMANTIC" = true ]; then PYTHONPATH=. python scripts/fetch_semantic.py --directory /models; fi
+
 FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -26,9 +36,13 @@ COPY apps/api/requirements.lock.txt apps/api/pyproject.toml apps/api/README.md .
 RUN pip install --upgrade pip \
     && pip install -r requirements.lock.txt
 
-ARG WITH_SEMANTIC=false
+# Build with WITH_SEMANTIC=false for a smaller image that compares words only.
+ARG WITH_SEMANTIC=true
 COPY apps/api/requirements.semantic.lock.txt ./
 RUN if [ "$WITH_SEMANTIC" = true ]; then pip install -r requirements.lock.txt -r requirements.semantic.lock.txt && pip check; fi
+
+COPY --from=models /models /models
+ENV MINILM_DIR=/models
 
 COPY apps/api/app ./app
 COPY apps/api/alembic ./alembic

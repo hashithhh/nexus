@@ -13,7 +13,6 @@ thresholds were chosen on SciFact's training split and on
 
 from __future__ import annotations
 
-import hashlib
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,13 +24,10 @@ from typing import Literal
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.model_assets import ENTAILMENT, load_model
 
 logger = get_logger(__name__)
 
-ASSETS = {
-    "model_quint8_avx2.onnx": "21b14751a95520953bfcc607ceeb617de7cbeaeb6d60f4c8966716c743985337",
-    "tokenizer.json": "5124ef2ead1a10a717703bc436de7f353da76d6340e4587719b42b1693707964",
-}
 # Order of the model's outputs.
 _CONTRADICTION, _ENTAILMENT = 0, 1
 
@@ -83,22 +79,7 @@ class EntailmentModel:
     name = "nli-deberta-v3-xsmall-q8"
 
     def __init__(self, directory: Path) -> None:
-        import onnxruntime as ort
-        from tokenizers import Tokenizer
-
-        for name, digest in ASSETS.items():
-            path = directory / name
-            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                raise ValueError(f"Missing or incorrect entailment asset: {path}")
-        self._tokenizer = Tokenizer.from_file(str(directory / "tokenizer.json"))
-        self._tokenizer.enable_truncation(max_length=512)
-        self._tokenizer.enable_padding()
-        options = ort.SessionOptions()
-        options.intra_op_num_threads = 2
-        options.inter_op_num_threads = 1
-        self._session = ort.InferenceSession(
-            str(directory / "model_quint8_avx2.onnx"), options, providers=["CPUExecutionProvider"]
-        )
+        self._tokenizer, self._session = load_model(directory, ENTAILMENT, max_length=512)
         self._inputs = {item.name for item in self._session.get_inputs()}
         self._lock = Lock()
 

@@ -13,9 +13,9 @@ from pathlib import Path
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from app.rag.embeddings.minilm import ASSETS, load_model
+from app.model_assets import EMBEDDER, RERANKER
+from app.rag.embeddings.minilm import load_model
 from app.rag.embeddings.service import LocalHashEmbeddingProvider
-from app.rag.retrieval.onnx_ranker import ASSETS as RANKER
 from app.rag.retrieval.onnx_ranker import OnnxReranker
 
 SEED = 20261219
@@ -109,7 +109,7 @@ async def evaluate(folder, rerank=False):
         "documents": len(docs),
         "queries": len(gold),
         "seed": SEED,
-        "model": ASSETS,
+        "model": EMBEDDER,
         "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
         "metrics": {
             name: dict(zip(keys, arr.mean(axis=0).tolist(), strict=True))
@@ -119,7 +119,7 @@ async def evaluate(folder, rerank=False):
     }
     if rerank:
         diff = scores["reranked_top20"][:, -1] - scores["bm25_minilm_rrf"][:, -1]
-        report["reranker"] = RANKER
+        report["reranker"] = RERANKER
         report["reranked_minus_hybrid_ndcg@10"] = {
             "mean": float(diff.mean()),
             "ci95": np.quantile(diff[sample].mean(axis=1), [0.025, 0.975]).tolist(),
