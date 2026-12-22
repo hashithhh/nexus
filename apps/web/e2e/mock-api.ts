@@ -41,7 +41,7 @@ const DOCUMENT = {
       token_count: 12,
       start_char: 0,
       end_char: 60,
-      chunk_metadata: {},
+      chunk_metadata: { page_start: 3, page_end: 3 },
     },
   ],
 };
@@ -82,6 +82,7 @@ function streamBody({ query, session_id, model }: {
       source: {
         index: 1, kind: "document", chunk_id: "c-1", document_id: "d-1",
         filename: "memory-survey.pdf", text: "Agents share one memory substrate.", score: 0.87,
+        page_start: 3, page_end: 3,
       },
     }),
     frame("telemetry", { agent_name, duration_ms: 800, token_count }),
@@ -91,12 +92,18 @@ function streamBody({ query, session_id, model }: {
   ].join("");
 }
 
-/**
- * Attribution for the streamed answer. The two claims are deliberately split:
- * one well-grounded, one that nothing retrieved supports — that pairing is
- * what the grounding view exists to show.
- */
-const ANSWER_TEXT = "Multi-agent memory works best with a shared substrate [1].";
+/** The check of the streamed answer, with one claim for each verdict. */
+const ANSWER_TEXT =
+  "Agents share one memory with a shared substrate [1]. Each agent keeps a private copy. This was tested in ten labs.";
+const EVIDENCE = {
+  text: "Agents share one memory substrate, so context compounds.",
+  retrieval_id: "33333333-3333-4333-8333-333333333333",
+  chunk_id: "c-1",
+  document_id: "d-1",
+  filename: "memory-survey.pdf",
+  page_start: 3,
+  page_end: 3,
+};
 const ATTRIBUTION = {
   run_id: "22222222-2222-4222-8222-222222222222",
   message_id: MESSAGE_ID,
@@ -109,17 +116,23 @@ const ATTRIBUTION = {
   claims: [
     {
       claim_index: 0,
-      text: "Multi-agent memory works best",
+      text: "Agents share one memory with a shared substrate [1].",
       char_start: 0,
-      char_end: 29,
+      char_end: 52,
       support_score: 0.82,
       supported: true,
+      verdict: "supported",
+      checked_by: "entailment",
+      confidence: 0.98,
+      evidence: EVIDENCE,
       sources: [
         {
           retrieval_id: "33333333-3333-4333-8333-333333333333",
           chunk_id: "c-1",
           document_id: "d-1",
           filename: "memory-survey.pdf",
+          page_start: 3,
+          page_end: 3,
           excerpt: "Agents share one memory substrate, so context compounds.",
           rank: 0,
           causal_score: 0.74,
@@ -130,15 +143,33 @@ const ATTRIBUTION = {
     },
     {
       claim_index: 1,
-      text: " with a shared substrate [1].",
-      char_start: 29,
-      char_end: 58,
+      text: "Each agent keeps a private copy.",
+      char_start: 53,
+      char_end: 85,
+      support_score: 0.41,
+      supported: false,
+      verdict: "contradicted",
+      checked_by: "entailment",
+      confidence: 0.97,
+      evidence: EVIDENCE,
+      sources: [],
+    },
+    {
+      claim_index: 2,
+      text: "This was tested in ten labs.",
+      char_start: 86,
+      char_end: 114,
       support_score: 0.12,
       supported: false,
+      verdict: "not_found",
+      checked_by: "entailment",
+      confidence: 0.9,
+      evidence: null,
       sources: [],
     },
   ],
-  unsupported_claim_count: 1,
+  unsupported_claim_count: 2,
+  contradicted_claim_count: 1,
 };
 
 interface MockSession {
@@ -150,7 +181,11 @@ interface MockSession {
   messages: unknown[];
 }
 
-export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
+export async function mockApi(
+  page: Page,
+  opts: { asAdmin?: boolean; emptyLibrary?: boolean } = {},
+) {
+  let documents = opts.emptyLibrary ? [] : [DOCUMENT];
   /** Server-side conversation store, per test run. */
   const sessions = new Map<string, MockSession>();
   // Admin section (Phase 9) only renders for an admin role — most tests run
@@ -268,6 +303,7 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
     }
 
     if (path === "/documents/upload") {
+      documents = [DOCUMENT];
       return json(201, {
         document: DOCUMENT,
         chunk_count: 1,
@@ -331,7 +367,7 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
     }
 
     if (path === "/documents" && method === "GET") {
-      return json(200, { items: [DOCUMENT] });
+      return json(200, { items: documents });
     }
 
     if (method === "GET" && /^\/attribution\/[^/]+\/status$/.test(path)) {

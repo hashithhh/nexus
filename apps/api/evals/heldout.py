@@ -104,6 +104,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("Every claim must match an answerable question")
     settings = get_settings()
     metrics = report["metrics"]
+    answerable = [case for case in report["cases"] if case["kind"] == "answerable"]
     return {
         "mode": "live" if args.live else "offline",
         "embedder": args.embedder,
@@ -122,6 +123,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "facts_found": metrics["answer_fact_recall"],
             "answerable_refused": metrics["answerable_refused"],
             "unanswerable_refused": metrics["unanswerable_refused"],
+            "claims_in_answers": sum(c["claims"] for c in answerable),
+            "claims_in_answers_supported": sum(c["claims_supported"] for c in answerable),
         },
         "claims_against_retrieved_passages": tally(rows, "retrieved"),
         "claims_against_whole_document": tally(rows, "whole_document"),

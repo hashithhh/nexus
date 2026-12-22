@@ -15,6 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api-client";
 import type { DocumentRead } from "@/lib/api-types";
+import { pageLabel } from "@/lib/pages";
 import { qk } from "@/lib/query-keys";
 
 interface ChunkInspectorProps {
@@ -70,6 +71,17 @@ export function ChunkInspector({
               >
                 <div className="mb-2 flex items-center gap-2">
                   <Badge variant="outline">#{chunk.chunk_index}</Badge>
+                  {pageLabel(
+                    chunk.chunk_metadata["page_start"],
+                    chunk.chunk_metadata["page_end"],
+                  ) && (
+                    <Badge variant="outline">
+                      {pageLabel(
+                        chunk.chunk_metadata["page_start"],
+                        chunk.chunk_metadata["page_end"],
+                      )}
+                    </Badge>
+                  )}
                   <span className="font-mono text-[10px] text-subtle">
                     {chunk.token_count} tokens · chars {chunk.start_char}–
                     {chunk.end_char}

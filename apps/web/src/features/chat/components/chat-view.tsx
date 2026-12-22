@@ -1,16 +1,19 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   BookOpen,
   FileSearch,
+  Files,
   ListChecks,
+  Loader2,
   MessageSquarePlus,
   PenLine,
 } from "lucide-react";
 import Link from "next/link";
+import { toast } from "sonner";
 
 import { NexusMark } from "@/components/brand/nexus-logo";
 import { ChunkInspector } from "@/components/shared/chunk-inspector";
@@ -19,7 +22,9 @@ import { Button } from "@/components/ui/button";
 import { Composer } from "@/features/chat/components/composer";
 import { MessageList } from "@/features/chat/components/message-list";
 import type { SourceRef } from "@/lib/api-client";
+import { listDocuments } from "@/lib/documents-api";
 import { qk } from "@/lib/query-keys";
+import { addSampleDocuments, SAMPLE_QUESTION } from "@/lib/sample-documents";
 import { sessionRepo } from "@/lib/sessions";
 import { useAgentStream } from "@/hooks/use-agent-stream";
 import { useShortcut } from "@/hooks/use-shortcut";
@@ -101,6 +106,47 @@ function ResearchMark() {
         className="h-12 w-12 drop-shadow-[0_0_22px_rgba(139,92,246,0.65)]"
         gradientId="nx-hero"
       />
+    </div>
+  );
+}
+
+/** A new account has nothing to ask about, so offer two documents that disagree. */
+function SampleStart({ onReady }: { onReady: (query: string) => void }) {
+  const queryClient = useQueryClient();
+  const { data: documents } = useQuery({
+    queryKey: qk.documents,
+    queryFn: listDocuments,
+  });
+  const samples = useMutation({
+    mutationFn: addSampleDocuments,
+    onSuccess: () => onReady(SAMPLE_QUESTION),
+    onError: () => toast.error("Couldn't add the sample documents. Try again."),
+    onSettled: () =>
+      void queryClient.invalidateQueries({ queryKey: qk.documents }),
+  });
+  // Stay mounted while uploading, even once the first document is listed.
+  if (documents?.length !== 0 && !samples.isPending) return null;
+
+  return (
+    <div className="mx-4 mb-4 flex flex-col gap-3 rounded-xl border bg-surface/60 p-4 sm:flex-row sm:items-center">
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">You have no documents yet</p>
+        <p className="mt-0.5 text-[13px] leading-5 text-muted-foreground">
+          Add two short sample PDFs that disagree with each other, and ask
+          about them.{" "}
+          <Link href="/knowledge" className="text-primary hover:underline">
+            Upload your own
+          </Link>
+        </p>
+      </div>
+      <Button
+        variant="gradient"
+        disabled={samples.isPending}
+        onClick={() => samples.mutate()}
+      >
+        {samples.isPending ? <Loader2 className="animate-spin" /> : <Files />}
+        {samples.isPending ? "Adding documents…" : "Try the samples"}
+      </Button>
     </div>
   );
 }
@@ -220,6 +266,7 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
                 claim.
               </p>
             </div>
+            {!isStreaming && <SampleStart onReady={handleSend} />}
             <Composer
               isStreaming={isStreaming}
               onSend={handleSend}

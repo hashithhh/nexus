@@ -9,6 +9,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { SourceRef } from "@/lib/api-client";
+import { pageLabel } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 
 export function sourceIcon(source: SourceRef) {
@@ -21,6 +22,16 @@ export function sourceLabel(source: SourceRef): string {
     source.title ??
     source.filename ??
     (source.url ? new URL(source.url).hostname : "Source")
+  );
+}
+
+export function SourcePages({ source }: { source: SourceRef }) {
+  const label = pageLabel(source.page_start, source.page_end);
+  if (!label) return null;
+  return (
+    <span className="shrink-0 whitespace-nowrap text-[10px] font-normal text-subtle">
+      {label}
+    </span>
   );
 }
 
@@ -56,6 +67,7 @@ export function CitationChip({
         <p className="mb-1 flex items-center gap-1.5 text-xs font-medium">
           <FileText className="h-3 w-3 text-muted-foreground" />
           {sourceLabel(source)}
+          <SourcePages source={source} />
         </p>
         {source.text && (
           <p className="line-clamp-3 text-[11px] leading-relaxed text-muted-foreground">
@@ -108,6 +120,7 @@ export function SourceCards({
               <span className="max-w-[180px] truncate text-[11px] text-muted-foreground group-hover:text-foreground">
                 {sourceLabel(source)}
               </span>
+              <SourcePages source={source} />
               {typeof source.score === "number" && (
                 <span className="font-mono text-[9px] tabular-nums text-subtle">
                   {Math.round(source.score * 100)}%

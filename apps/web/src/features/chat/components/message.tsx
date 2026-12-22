@@ -63,7 +63,8 @@ function MessageImpl({
     enabled: false, // Only the panel fetches, after status reaches completed.
   });
   const claims = attribution?.claims ?? [];
-  const unsupported = attribution?.unsupported_claim_count ?? 0;
+  const flagged = attribution?.unsupported_claim_count ?? 0;
+  const contradicted = attribution?.contradicted_claim_count ?? 0;
 
   if (message.role === "user") {
     return (
@@ -148,8 +149,8 @@ function MessageImpl({
             className={cn(
               "mt-2 flex items-center gap-1 transition-opacity duration-150",
               // The grounding toggle stays visible while it is on, and when
-              // something is unsupported — a hidden warning is not a warning.
-              grounded || unsupported > 0
+              // something is flagged — a hidden warning is not a warning.
+              grounded || flagged > 0
                 ? "opacity-100"
                 : "sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100",
             )}
@@ -164,19 +165,22 @@ function MessageImpl({
                     aria-pressed={grounded}
                     className={cn(
                       "gap-1.5",
-                      unsupported > 0 && !grounded && "text-warning",
+                      flagged > 0 && !grounded && "text-warning",
+                      contradicted > 0 && !grounded && "text-destructive",
                     )}
                   >
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    {unsupported > 0
-                      ? `${unsupported} unsupported`
-                      : "Grounding"}
+                    {contradicted > 0
+                      ? `${contradicted} contradicted`
+                      : flagged > 0
+                        ? `${flagged} not confirmed`
+                        : "Checked"}
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">
                   {grounded
                     ? "Back to formatted answer"
-                    : "Show which source caused each sentence"}
+                    : "Show the verdict on each sentence"}
                 </TooltipContent>
               </Tooltip>
             )}

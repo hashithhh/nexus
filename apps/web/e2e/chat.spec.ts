@@ -15,7 +15,7 @@ async function sendMessage(
   await page.getByRole("button", { name: "Send message" }).click();
 }
 
-test("streams a full v2 response — agent, tools, citation, sources", async ({
+test("streams a full response with its search step, citation and source", async ({
   page,
 }) => {
   await sendMessage(page, "How does multi-agent memory work?");
@@ -44,7 +44,7 @@ test("persists, resumes, and deletes a conversation", async ({ page }) => {
   await sendMessage(page, "Remember this conversation");
   await page.waitForURL(/\/chat\/.+/);
   await expect(
-    page.getByText("Multi-agent memory works best", { exact: false }),
+    page.getByText("Agents share one memory with", { exact: false }),
   ).toBeVisible();
 
   // Resume from the sidebar after navigating away.
@@ -52,7 +52,7 @@ test("persists, resumes, and deletes a conversation", async ({ page }) => {
   await page.waitForURL("**/settings");
   await page.getByRole("link", { name: "Remember this conversation" }).click();
   await expect(
-    page.getByText("Multi-agent memory works best", { exact: false }),
+    page.getByText("Agents share one memory with", { exact: false }),
   ).toBeVisible();
 
   // Delete it and confirm it leaves the sidebar.
@@ -66,47 +66,59 @@ test("persists, resumes, and deletes a conversation", async ({ page }) => {
   ).toHaveCount(0);
 });
 
-test("shows measured groundedness inline and names the causing source", async ({
+test("marks each sentence supported, contradicted or not confirmed", async ({
   page,
 }) => {
   await sendMessage(page, "How does multi-agent memory work?");
   await page.waitForURL(/\/chat\/.+/);
 
-  // Attribution lands off the request path, so the control appears once the
-  // measurement arrives. It reports the unsupported count without being
-  // opened — an unread warning is not a warning.
-  // Exact match: the attribution panel's disclosure ("Why this answer ·
-  // 1 unsupported") also contains this phrase.
+  // The worst verdict is visible without opening anything.
   const toggle = page.getByRole("button", {
-    name: "1 unsupported",
+    name: "1 contradicted",
     exact: true,
   });
   await expect(toggle).toBeVisible();
-
   await toggle.click();
 
-  // Each measured claim is its own <mark>: one grounded, one unsupported.
   const claims = page.locator("mark");
-  await expect(claims).toHaveCount(2);
-
-  // Grounded claim: hovering names the chunk that caused it and states the
-  // counterfactual (support 0.82 → 0.21 without it). Assertions are scoped to
-  // the tooltip — "memory-survey.pdf" also appears in the source cards below.
-  await claims.first().hover();
-  await expect(page.getByRole("tooltip")).toContainText("Grounded");
-  await expect(page.getByRole("tooltip")).toContainText("memory-survey.pdf");
-  await expect(page.getByRole("tooltip")).toContainText("0.21");
-
-  // The unsupported claim is visually distinct from the grounded one without
-  // any interaction — that distinction is the point of the view. (Its tooltip
-  // copy is asserted in the unit-level check; driving a second Radix tooltip
-  // here only tests Radix's dismiss timing.)
+  await expect(claims).toHaveCount(3);
+  await expect(claims.nth(0)).toHaveClass(/decoration-success/);
   await expect(claims.nth(1)).toHaveClass(/decoration-destructive/);
-  await expect(claims.first()).not.toHaveClass(/decoration-destructive/);
+  await expect(claims.nth(2)).toHaveClass(/decoration-warning/);
+
+  // Hovering quotes the deciding source text and its page.
+  await claims.first().hover();
+  const tooltip = page.getByRole("tooltip");
+  await expect(tooltip).toContainText("Supported");
+  await expect(tooltip).toContainText("memory-survey.pdf, p. 3");
+  await expect(tooltip).toContainText("Agents share one memory substrate");
 
   // Toggling back restores the formatted answer.
   await toggle.click();
   await expect(page.getByRole("button", { name: /^Citation 1/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /Check this answer/ }).click();
+  await expect(
+    page.getByText("Contradicted by memory-survey.pdf, p. 3"),
+  ).toBeVisible();
+  await expect(page.getByText(/^Not confirmed\. Check the sources/)).toBeVisible();
+});
+
+test("starts from the sample documents when the library is empty", async ({
+  page,
+}) => {
+  await mockApi(page, { emptyLibrary: true });
+  await page.reload();
+  const uploads: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/documents/upload")) {
+      uploads.push(request.postData() ?? "");
+    }
+  });
+  await page.getByRole("button", { name: "Try the samples" }).click();
+  await page.waitForURL(/\/chat\/.+/);
+  await expect(page.getByText(/do the documents agree/).first()).toBeVisible();
+  expect(uploads).toHaveLength(2);
 });
 
 test("legacy compatibility: reports a truncated flat stream and accepts the next turn", async ({
@@ -175,7 +187,7 @@ test("waits for completion before loading evidence", async ({ page }) => {
   await sendMessage(page, "Delayed evidence");
   await expect(page.getByText("Measuring evidence…")).toBeVisible();
   expect(reads).toBe(0);
-  await expect(page.getByRole("button", { name: /Why this answer/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Check this answer/ })).toBeVisible();
   expect(reads).toBe(1);
 });
 

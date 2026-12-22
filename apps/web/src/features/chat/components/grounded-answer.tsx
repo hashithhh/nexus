@@ -8,16 +8,15 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { AttributionClaim } from "@/lib/attribution-api";
+import { pageLabel } from "@/lib/pages";
 import { cn } from "@/lib/utils";
 
 /**
  * The answer with its measured groundedness shown inline.
  *
- * The attribution panel already held all of this, one click away, and nobody
- * clicks. Here every sentence carries its own support: solid where the
- * evidence is strong, amber where it is thin, red where nothing retrieved
- * backs it at all. Hovering a sentence names the chunk that *caused* it and
- * what removing that chunk would cost — the counterfactual, in words.
+ * Every sentence carries its verdict: green when a source supports it, amber
+ * when no source confirms it, red when a source contradicts it. Hovering shows
+ * the source text that decided it and its page.
  *
  * Rendered as plain text rather than markdown on purpose. Claim spans are
  * character offsets into the raw answer, and markdown rewrites those offsets;
@@ -26,31 +25,35 @@ import { cn } from "@/lib/utils";
  * default view — this is the toggle.
  */
 
-type Band = "strong" | "weak" | "unsupported";
+type Band = "strong" | "weak" | "unconfirmed" | "contradicted";
 
 /**
- * Thresholds mirror the backend's meaning rather than inventing new ones:
- * `supported` already encodes `attribution_support_threshold`, so this only
- * needs to split the supported range into confident and marginal.
+ * Without the entailment model a claim is checked by word overlap, where a
+ * score just above the threshold is weak evidence. Show it as such.
  */
 const WEAK_SUPPORT_CEILING = 0.55;
 
 function bandFor(claim: AttributionClaim): Band {
-  if (!claim.supported) return "unsupported";
-  return claim.support_score < WEAK_SUPPORT_CEILING ? "weak" : "strong";
+  if (claim.verdict === "contradicted") return "contradicted";
+  if (claim.verdict === "not_found") return "unconfirmed";
+  return claim.checked_by === "lexical" &&
+    claim.support_score < WEAK_SUPPORT_CEILING
+    ? "weak"
+    : "strong";
 }
 
 const BAND_STYLES: Record<Band, string> = {
   strong: "decoration-success/50 hover:bg-success/10",
   weak: "decoration-warning/70 hover:bg-warning/10",
-  unsupported:
-    "decoration-destructive decoration-dotted hover:bg-destructive/10",
+  unconfirmed: "decoration-warning decoration-dotted hover:bg-warning/10",
+  contradicted: "decoration-destructive decoration-wavy hover:bg-destructive/10",
 };
 
 const BAND_LABELS: Record<Band, string> = {
-  strong: "Grounded",
+  strong: "Supported",
   weak: "Thin evidence",
-  unsupported: "Unsupported",
+  unconfirmed: "Not confirmed",
+  contradicted: "Contradicted",
 };
 
 interface Segment {
@@ -88,49 +91,44 @@ function segment(answer: string, claims: AttributionClaim[]): Segment[] {
 function ClaimTooltip({ claim }: { claim: AttributionClaim }) {
   const band = bandFor(claim);
   const top = claim.sources[0];
+  const quote = claim.evidence ?? (claim.supported ? top : undefined);
+  const pages = pageLabel(quote?.page_start, quote?.page_end);
 
   return (
     <div className="max-w-xs space-y-1.5">
-      <div className="flex items-center gap-2">
-        <span
-          className={cn(
-            "text-[11px] font-semibold uppercase tracking-wider",
-            band === "strong" && "text-success",
-            band === "weak" && "text-warning",
-            band === "unsupported" && "text-destructive",
-          )}
-        >
-          {BAND_LABELS[band]}
-        </span>
-        <span className="font-mono text-[11px] text-subtle">
-          support {claim.support_score.toFixed(2)}
-        </span>
-      </div>
+      <p
+        className={cn(
+          "text-[12px] font-semibold",
+          band === "strong" && "text-success",
+          (band === "weak" || band === "unconfirmed") && "text-warning",
+          band === "contradicted" && "text-destructive",
+        )}
+      >
+        {BAND_LABELS[band]}
+      </p>
 
-      {top ? (
+      {quote ? (
         <>
           <p className="text-[12px] leading-snug">
-            Strongest supporting source{" "}
-            <span className="font-medium">{top.filename ?? "a source"}</span>.
+            <span className="font-medium">{quote.filename ?? "A source"}</span>
+            {pages && `, ${pages}`}
           </p>
-          {/* The counterfactual stated plainly — this is the whole product. */}
-          <p className="text-[11.5px] leading-snug text-muted-foreground">
-            Removing it would drop this sentence&rsquo;s support from{" "}
-            <span className="font-mono">{claim.support_score.toFixed(2)}</span>{" "}
-            to{" "}
-            <span className="font-mono">
-              {Math.max(0, claim.support_score - top.necessity).toFixed(2)}
-            </span>
-            .
-          </p>
-          <p className="line-clamp-3 border-l-2 border-border pl-2 text-[11.5px] italic leading-snug text-subtle">
-            {top.excerpt}
+          <p className="line-clamp-4 border-l-2 border-border pl-2 text-[11.5px] leading-snug text-muted-foreground">
+            {"text" in quote ? quote.text : quote.excerpt}
           </p>
         </>
       ) : (
         <p className="text-[12px] leading-snug text-muted-foreground">
-          No retrieved source measurably supports this sentence. Treat it as the
-          model&rsquo;s own assertion.
+          No source text confirms this sentence. It may be reworded, or it may
+          be wrong. Check it before you rely on it.
+        </p>
+      )}
+
+      {claim.supported && top && (
+        <p className="text-[11px] leading-snug text-subtle">
+          Without {top.filename ?? "the top source"}, word overlap falls from{" "}
+          {claim.support_score.toFixed(2)} to{" "}
+          {Math.max(0, claim.support_score - top.necessity).toFixed(2)}.
         </p>
       )}
     </div>

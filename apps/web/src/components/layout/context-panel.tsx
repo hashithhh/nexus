@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   sourceIcon,
   sourceLabel,
+  SourcePages,
 } from "@/features/chat/components/sources";
 import { ToolCardList } from "@/features/chat/components/tool-card";
 import type { SourceRef } from "@/lib/api-client";
@@ -48,6 +49,7 @@ function SourceList({
               <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
                 {sourceLabel(source)}
               </span>
+              <SourcePages source={source} />
             </div>
             {source.text && (
               <p className="mt-1.5 line-clamp-3 text-[11.5px] leading-relaxed text-muted-foreground">

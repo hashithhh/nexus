@@ -703,19 +703,34 @@ export interface components {
             char_end: number;
             /** Char Start */
             char_start: number;
+            /**
+             * Checked By
+             * @description 'entailment' reads for meaning; 'lexical' only compares words and numbers
+             * @enum {string}
+             */
+            checked_by: "entailment" | "lexical";
             /** Claim Index */
             claim_index: number;
+            /** Confidence */
+            confidence: number | null;
+            /** @description Source text that supports or contradicts the claim */
+            evidence: components["schemas"]["ClaimEvidence"] | null;
             /** Sources */
             sources: components["schemas"]["AttributionSource"][];
             /** Support Score */
             support_score: number;
             /**
              * Supported
-             * @description False means no retrieved chunk backs this claim
+             * @description True when the verdict is 'supported'
              */
             supported: boolean;
             /** Text */
             text: string;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "supported" | "contradicted" | "not_found";
         };
         /**
          * AttributionResponse
@@ -728,6 +743,11 @@ export interface components {
             claims: components["schemas"]["AttributionClaimOut"][];
             /** Completed At */
             completed_at: string | null;
+            /**
+             * Contradicted Claim Count
+             * @default 0
+             */
+            contradicted_claim_count: number;
             /**
              * Created At
              * Format: date-time
@@ -751,6 +771,7 @@ export interface components {
             status: string;
             /**
              * Unsupported Claim Count
+             * @description Claims that are contradicted or not found
              * @default 0
              */
             unsupported_claim_count: number;
@@ -778,6 +799,13 @@ export interface components {
              * @description Support lost when this chunk is removed (leave-one-out)
              */
             necessity: number;
+            /** Page End */
+            page_end: number | null;
+            /**
+             * Page Start
+             * @description First PDF page of the chunk
+             */
+            page_start: number | null;
             /**
              * Rank
              * @description 0 = strongest cause for this claim
@@ -845,6 +873,24 @@ export interface components {
             text: string;
             /** Token Count */
             token_count: number;
+        };
+        /**
+         * ClaimEvidence
+         * @description The source text a verdict rests on.
+         */
+        ClaimEvidence: {
+            /** Chunk Id */
+            chunk_id: string | null;
+            /** Document Id */
+            document_id: string | null;
+            /** Filename */
+            filename: string | null;
+            /** Page End */
+            page_end: number | null;
+            /** Page Start */
+            page_start: number | null;
+            /** Text */
+            text: string;
         };
         /**
          * DocumentListItem

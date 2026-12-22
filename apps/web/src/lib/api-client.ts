@@ -220,7 +220,7 @@ export const api = {
 /*  Streaming (SSE over fetch)                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** A retrieved reference attached to an answer. "memory" appears only in old sessions. */
+/** A retrieved reference attached to an answer. "memory" and "web" appear only in old sessions. */
 export interface SourceRef {
   index?: number;
   kind?: "document" | "web" | "memory";
@@ -231,6 +231,8 @@ export interface SourceRef {
   url?: string;
   text?: string;
   score?: number;
+  page_start?: number | null;
+  page_end?: number | null;
 }
 
 export interface TokenUsage {

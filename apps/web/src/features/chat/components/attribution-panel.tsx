@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ChevronDown, ScanSearch } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  CircleHelp,
+  ScanSearch,
+} from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import {
@@ -17,13 +23,14 @@ import {
   type AttributionClaim,
   type AttributionSource,
 } from "@/lib/attribution-api";
+import { pageLabel } from "@/lib/pages";
 import { qk } from "@/lib/query-keys";
 import { cn } from "@/lib/utils";
 
 /**
- * Measured causation for one answer — distinct from the Sources strip, which
- * only says what was *retrieved*. This says which chunks actually caused which
- * sentence, and flags sentences nothing supported.
+ * The check behind one answer — distinct from the Sources strip, which only
+ * says what was *retrieved*. Each sentence is supported, contradicted or not
+ * confirmed, with the source text that decided it.
  *
  * Attribution is measured off the request path by a background job, so it can
  * land seconds or, behind a queue backlog or workers scaling up from zero,
@@ -90,7 +97,8 @@ export function AttributionPanel({ messageId }: { messageId: string }) {
   }
   if (status !== "completed" || !data || data.claims.length === 0) return null;
 
-  const ungrounded = data.unsupported_claim_count;
+  const contradicted = data.contradicted_claim_count;
+  const unconfirmed = data.unsupported_claim_count - contradicted;
 
   return (
     <div className="mt-2.5">
@@ -100,11 +108,17 @@ export function AttributionPanel({ messageId }: { messageId: string }) {
         className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[11px] text-subtle transition-colors hover:bg-accent/50 hover:text-muted-foreground"
       >
         <ScanSearch className="h-3 w-3" />
-        Why this answer
-        {ungrounded > 0 && (
-          <Badge variant="warning" className="ml-0.5">
+        Check this answer
+        {contradicted > 0 && (
+          <Badge variant="destructive" className="ml-0.5">
             <AlertTriangle className="h-2.5 w-2.5" />
-            {ungrounded} unsupported
+            {contradicted} contradicted
+          </Badge>
+        )}
+        {unconfirmed > 0 && (
+          <Badge variant="warning" className="ml-0.5">
+            <CircleHelp className="h-2.5 w-2.5" />
+            {unconfirmed} not confirmed
           </Badge>
         )}
         <ChevronDown
@@ -142,29 +156,61 @@ function ClaimList({ attribution }: { attribution: Attribution }) {
   );
 }
 
+const VERDICTS = {
+  supported: {
+    icon: Check,
+    label: "Supported by",
+    className: "text-success",
+  },
+  contradicted: {
+    icon: AlertTriangle,
+    label: "Contradicted by",
+    className: "text-destructive",
+  },
+  not_found: {
+    icon: CircleHelp,
+    label: "Not confirmed. Check the sources before you rely on this.",
+    className: "text-warning",
+  },
+} as const;
+
 function ClaimRow({ claim }: { claim: AttributionClaim }) {
+  const verdict = VERDICTS[claim.verdict];
+  const Icon = verdict.icon;
+  const evidence = claim.evidence;
+  const pages = pageLabel(evidence?.page_start, evidence?.page_end);
+
   return (
     <li>
-      <p
-        className={cn(
-          "text-[12px] leading-relaxed",
-          claim.supported ? "text-muted-foreground" : "text-warning",
-        )}
-      >
+      <p className="text-[12px] leading-relaxed text-foreground/90">
         {claim.text}
       </p>
-
-      {claim.supported ? (
-        <div className="mt-1 flex flex-wrap gap-1.5">
+      {(evidence || claim.verdict !== "supported") && (
+        <p
+          className={cn(
+            "mt-0.5 flex items-center gap-1 text-[11px]",
+            verdict.className,
+          )}
+        >
+          <Icon className="h-3 w-3 shrink-0" />
+          <span className="min-w-0 truncate">
+            {verdict.label}
+            {evidence && ` ${evidence.filename ?? "a source"}`}
+            {pages && `, ${pages}`}
+          </span>
+        </p>
+      )}
+      {evidence && (
+        <blockquote className="mt-1 border-l-2 border-border pl-2 text-[11.5px] leading-relaxed text-muted-foreground">
+          {evidence.text}
+        </blockquote>
+      )}
+      {claim.verdict === "supported" && claim.sources.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
           {claim.sources.map((source) => (
             <SourceChip key={source.retrieval_id} source={source} />
           ))}
         </div>
-      ) : (
-        <p className="mt-0.5 flex items-center gap-1 text-[11px] text-warning/80">
-          <AlertTriangle className="h-3 w-3 shrink-0" />
-          No retrieved source supports this sentence.
-        </p>
       )}
     </li>
   );
