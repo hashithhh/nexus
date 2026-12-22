@@ -1,0 +1,60 @@
+groups:
+  - name: nexus
+    rules:
+      - alert: NexusScrapeDown
+        expr: up{job="nexus"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: Check API readiness, scrape credentials and network access
+      - alert: NexusHighErrorRate
+        expr: |
+          (sum(rate(http_requests_total{job="nexus",status=~"5.."}[5m])) /
+          sum(rate(http_requests_total{job="nexus"}[5m])) > 0.01)
+          and sum(increase(http_requests_total{job="nexus"}[5m])) >= 100
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: More than one percent of HTTP requests are failing
+      - alert: NexusDeadLetters
+        expr: sum by (kind) (increase(nexus_jobs_total{event="dead"}[10m])) > 0
+        labels: {severity: warning}
+        annotations:
+          summary: Inspect exhausted jobs and provider availability before retrying
+      - alert: NexusModelUnavailable
+        expr: sum by (provider) (increase(nexus_model_calls_total{outcome=~"timeout|unavailable|open|error"}[5m])) >= 5
+        labels: {severity: warning}
+        annotations:
+          summary: Check model deadlines, quotas and fallback configuration
+      - alert: NexusRepeatedLeaseExpiry
+        expr: sum by (kind) (increase(nexus_jobs_total{job="nexus",event="reclaimed"}[10m])) >= 3
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Check worker restarts and job duration against the lease
+  - name: gateway
+    rules:
+      - alert: GatewayNoHealthyBackend
+        expr: sum(gateway_backend_healthy) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: Every model backend is out of rotation; chat requests are failing with 503
+      - alert: GatewayBackendDown
+        expr: gateway_backend_healthy == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: A model backend has failed health checks for five minutes; capacity is reduced
+      - alert: GatewayShedding
+        expr: sum(increase(gateway_rejected_total{reason="queues_full"}[5m])) >= 10
+        labels: {severity: warning}
+        annotations:
+          summary: Requests are refused for capacity; add backend slots or replicas
+      - alert: GatewaySlowFirstToken
+        expr: |
+          histogram_quantile(0.95, sum by (le, backend) (rate(gateway_time_to_first_token_seconds_bucket[10m]))) > 15
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: p95 time to first token is above 15 seconds; check context length and backend load

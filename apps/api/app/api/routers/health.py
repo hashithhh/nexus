@@ -20,7 +20,7 @@ from app.core.logging import get_logger
 from app.core.observability import metrics_response
 from app.db.redis import get_redis
 from app.db.session import get_db
-from app.schemas.common import Message
+from app.schemas.common import Message, Readiness
 
 router = APIRouter(tags=["health"])
 logger = get_logger(__name__)
@@ -32,7 +32,12 @@ async def health() -> Message:
     return Message(message="ok")
 
 
-@router.get("/ready", status_code=status.HTTP_200_OK)
+@router.get(
+    "/ready",
+    status_code=status.HTTP_200_OK,
+    response_model=Readiness,
+    responses={status.HTTP_503_SERVICE_UNAVAILABLE: {"model": Readiness}},
+)
 async def ready(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     """Readiness probe — DB and Redis are reachable."""
     checks: dict[str, str] = {}
@@ -55,7 +60,9 @@ async def ready(db: AsyncSession = Depends(get_db)) -> JSONResponse:
     code = status.HTTP_200_OK if healthy else status.HTTP_503_SERVICE_UNAVAILABLE
     return JSONResponse(
         status_code=code,
-        content={"status": "ready" if healthy else "degraded", "checks": checks},
+        content=Readiness.model_validate(
+            {"status": "ready" if healthy else "degraded", "checks": checks}
+        ).model_dump(),
     )
 
 

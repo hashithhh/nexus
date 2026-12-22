@@ -6,7 +6,6 @@ import uuid
 from datetime import UTC, datetime
 
 from pydantic import (
-    BaseModel,
     ConfigDict,
     EmailStr,
     Field,
@@ -16,9 +15,10 @@ from pydantic import (
 
 from app.core.config import get_settings
 from app.models.user import UserRole
+from app.schemas.common import APIModel
 
 
-class UserCreate(BaseModel):
+class UserCreate(APIModel):
     email: EmailStr
     password: str = Field(..., min_length=8, max_length=128)
     full_name: str | None = Field(default=None, max_length=255)
@@ -35,17 +35,17 @@ class UserCreate(BaseModel):
         return v
 
 
-class UserLogin(BaseModel):
+class UserLogin(APIModel):
     email: EmailStr
     password: str
 
 
-class UserUpdate(BaseModel):
+class UserUpdate(APIModel):
     full_name: str | None = Field(default=None, max_length=255)
     is_active: bool | None = None
 
 
-class UserRead(BaseModel):
+class UserRead(APIModel):
     """Public user representation."""
 
     model_config = ConfigDict(from_attributes=True)
@@ -67,7 +67,7 @@ class UserRead(BaseModel):
         return value
 
 
-class TokenResponse(BaseModel):
+class TokenResponse(APIModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
@@ -75,18 +75,18 @@ class TokenResponse(BaseModel):
     user: UserRead
 
 
-class TokenPair(BaseModel):
+class TokenPair(APIModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
 
 
-class RefreshRequest(BaseModel):
+class RefreshRequest(APIModel):
     refresh_token: str
 
 
-class LogoutRequest(BaseModel):
+class LogoutRequest(APIModel):
     """Optional: the refresh token to revoke.
 
     Older clients that predate revocation may call /auth/logout with no body

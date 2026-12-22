@@ -19,7 +19,13 @@ from app.core.security import (
     hash_password,
     verify_password,
 )
-from app.core.token_revocation import is_refresh_token_revoked, revoke_refresh_token
+from app.core.token_revocation import (
+    Consumption,
+    consume_refresh_token,
+    is_family_revoked,
+    revoke_family,
+    revoke_refresh_token,
+)
 from app.models.user import User, UserRole
 from app.schemas.auth import (
     RefreshRequest,
@@ -79,14 +85,14 @@ class AuthService:
         )
         return user
 
-    async def issue_tokens(self, user: User) -> TokenPair:
+    async def issue_tokens(self, user: User, *, family: str | None = None) -> TokenPair:
         settings = get_settings()
         access = create_access_token(
             str(user.id),
             scopes=[user.role.value],
             extra={"email": user.email, "role": user.role.value},
         )
-        refresh = create_refresh_token(str(user.id))
+        refresh = create_refresh_token(str(user.id), family=family)
         return TokenPair(
             access_token=access,
             refresh_token=refresh,
@@ -109,14 +115,37 @@ class AuthService:
         except TokenError as e:
             raise AuthenticationError(str(e)) from e
 
-        jti = decoded.get("jti")
-        if jti and await is_refresh_token_revoked(str(jti)):
-            raise AuthenticationError("Refresh token has been revoked")
-
+        jti = str(decoded.get("jti") or "")
+        if not jti:
+            raise AuthenticationError("Invalid refresh token")
+        # Tokens issued before families existed start their own family.
+        family = str(decoded.get("fam") or jti)
         try:
             user_id = uuid.UUID(str(decoded.get("sub")))
         except (ValueError, TypeError) as e:
             raise AuthenticationError("Invalid refresh token subject") from e
+
+        if await is_family_revoked(family):
+            raise AuthenticationError("Refresh token has been revoked")
+        remaining = int(float(decoded["exp"]) - datetime.now(UTC).timestamp())
+        outcome = await consume_refresh_token(jti, remaining)
+        if outcome is Consumption.REUSED:
+            # Someone replayed a rotated token: end the session for everyone
+            # holding it. The family can outlive this token, so deny it for a
+            # full refresh lifetime.
+            await revoke_family(family, get_settings().refresh_token_expire_days * 86_400)
+            await audit_record(
+                self.db,
+                action="auth.token.reuse_detected",
+                resource_type="user",
+                resource_id=user_id,
+                detail={"family": family},
+            )
+            # Commit now: the error below rolls back the request's session.
+            await self.db.commit()
+            raise AuthenticationError("Refresh token has already been used")
+        if outcome is not Consumption.FIRST_USE:
+            raise AuthenticationError("Refresh token has been revoked")
 
         user = await self.db.get(User, user_id)
         if user is None or not user.is_active:
@@ -128,7 +157,7 @@ class AuthService:
             actor=user,
             resource_id=user.id,
         )
-        return await self.issue_tokens(user)
+        return await self.issue_tokens(user, family=family)
 
     async def logout(self, actor: User, refresh_token: str | None) -> None:
         """Revoke ``refresh_token`` (if any) and record the logout.
@@ -150,6 +179,13 @@ class AuthService:
                 if jti and exp:
                     ttl = int(exp - datetime.now(UTC).timestamp())
                     await revoke_refresh_token(str(jti), ttl)
+                    # End the session, not just this token: refresh tokens
+                    # rotated from the same login stop working too.
+                    family = decoded.get("fam")
+                    if family:
+                        await revoke_family(
+                            str(family), get_settings().refresh_token_expire_days * 86_400
+                        )
         await audit_record(
             self.db,
             action="auth.user.logout",

@@ -183,3 +183,32 @@ async def test_get_and_delete_document(client):
 
     missing = await client.get(f"/api/v1/documents/{document_id}", headers=headers)
     assert missing.status_code == 404
+
+
+@pytest.mark.parametrize("name,content", [("broken.pdf", b"not a PDF"), ("blank.md", b"   \n")])
+async def test_unreadable_document_returns_validation_error(client, name, content):
+    headers = await _auth_headers(client)
+    response = await client.post(
+        "/api/v1/documents/upload",
+        headers=headers,
+        files={"file": (name, content, "application/octet-stream")},
+    )
+    assert response.status_code == 422
+    assert (await client.get("/api/v1/documents", headers=headers)).json()["total"] == 0
+
+
+async def test_document_detail_and_removal_require_ownership(client):
+    owner = await _auth_headers(client)
+    upload = await client.post(
+        "/api/v1/documents/upload",
+        headers=owner,
+        files={"file": ("private.md", b"Owner notes", "text/markdown")},
+    )
+    path = "/api/v1/documents/" + upload.json()["document"]["id"]
+    other = await client.post(
+        "/api/v1/auth/register", json={"email": "reader@example.com", "password": "SuperSecret-123"}
+    )
+    reader = {"Authorization": "Bearer " + other.json()["access_token"]}
+    assert (await client.get(path, headers=reader)).status_code == 404
+    assert (await client.delete(path, headers=reader)).status_code == 404
+    assert (await client.get(path, headers=owner)).status_code == 200

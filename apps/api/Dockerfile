@@ -26,6 +26,10 @@ COPY apps/api/requirements.lock.txt apps/api/pyproject.toml apps/api/README.md .
 RUN pip install --upgrade pip \
     && pip install -r requirements.lock.txt
 
+ARG WITH_SEMANTIC=false
+COPY apps/api/requirements.semantic.lock.txt ./
+RUN if [ "$WITH_SEMANTIC" = true ]; then pip install -r requirements.lock.txt -r requirements.semantic.lock.txt && pip check; fi
+
 COPY apps/api/app ./app
 COPY apps/api/alembic ./alembic
 COPY apps/api/alembic.ini ./alembic.ini
@@ -42,4 +46,4 @@ USER appuser
 EXPOSE 8000
 
 # Run migrations on container start, then launch the API.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-1}"]
+CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --timeout-keep-alive 15 --workers ${API_WORKERS:-1}"]

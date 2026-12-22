@@ -1,0 +1,9 @@
+# Use a private Unix socket to reach the host's loopback-only Ollama server.
+services:
+  api:
+    environment:
+      LLM_PROVIDER: ollama
+      DEFAULT_LLM_MODEL: ${OLLAMA_MODEL:?choose an installed instruct model}
+      OLLAMA_SOCKET: /run/local-model/ollama.sock
+    volumes:
+      - ${OLLAMA_SOCKET_DIR:?set the private socket directory}:/run/local-model:ro

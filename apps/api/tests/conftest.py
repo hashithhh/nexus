@@ -37,6 +37,7 @@ os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 os.environ.setdefault("EMBEDDING_PROVIDER", "local")
 
 import app.models  # noqa: F401  (registers all models on Base.metadata)
+from app.attribution import scheduler
 from app.db.base import Base
 from app.db.session import get_db
 from app.main import app as fastapi_app
@@ -72,7 +73,7 @@ async def db_session(engine) -> AsyncIterator[AsyncSession]:
 
 
 @pytest_asyncio.fixture
-async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
+async def client(db_session: AsyncSession, engine, monkeypatch) -> AsyncIterator[AsyncClient]:
     """HTTP client wired to use the per-test in-memory DB session."""
 
     async def _override_get_db() -> AsyncIterator[AsyncSession]:
@@ -82,10 +83,15 @@ async def client(db_session: AsyncSession) -> AsyncIterator[AsyncClient]:
             await db_session.rollback()
             raise
 
+    # Background capture opens its own session outside FastAPI dependencies.
+    # Bind it to the test engine too, even when a developer has a real .env.
+    factory = async_sessionmaker(engine, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(scheduler, "get_session_factory", lambda: factory)
     fastapi_app.dependency_overrides[get_db] = _override_get_db
     transport = ASGITransport(app=fastapi_app)
     try:
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
             yield ac
     finally:
+        await scheduler.drain_captures()
         fastapi_app.dependency_overrides.clear()

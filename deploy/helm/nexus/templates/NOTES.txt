@@ -1,0 +1,10 @@
+Nexus {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}".
+
+API:      kubectl port-forward svc/{{ include "nexus.fullname" . }}-api {{ .Values.api.port }}
+{{- if .Values.gateway.enabled }}
+Gateway:  kubectl port-forward svc/{{ include "nexus.fullname" . }}-gateway {{ .Values.gateway.port }}   (GET /status)
+{{- end }}
+{{- if and .Values.worker.enabled .Values.worker.keda.enabled }}
+Workers scale between {{ .Values.worker.keda.minReplicas }} and {{ .Values.worker.keda.maxReplicas }} on outstanding jobs:
+          kubectl get scaledobject {{ include "nexus.fullname" . }}-worker
+{{- end }}

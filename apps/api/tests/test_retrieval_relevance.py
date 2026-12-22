@@ -21,7 +21,7 @@ import uuid
 import pytest
 
 from app.core.config import reset_settings_cache
-from app.memory.retrieval_fusion import (
+from app.rag.retrieval.context import (
     DocumentChunkRetriever,
     _content_tokens,
     _keyword_overlap,

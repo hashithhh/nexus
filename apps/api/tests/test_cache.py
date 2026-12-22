@@ -284,3 +284,26 @@ async def test_shared_tier_stores_json_decodable_vectors(fake_redis) -> None:
     stored = [json.loads(v) for v in fake_redis.data.values()]
 
     assert stored and all(isinstance(v, list) for v in stored)
+
+
+@pytest.mark.asyncio
+async def test_duplicate_misses_preserve_order_and_charge_once(fake_redis):
+    provider = CountingProvider()
+    service = EmbeddingService(provider=provider, cache_size=0)
+    vectors = await service.embed_documents(["x", "alpha", "x"])
+    assert provider.embedded == ["x", "alpha"]
+    assert vectors[0] == vectors[2] != vectors[1]
+    assert fake_redis.writes == 2
+    assert not service._cache
+
+
+@pytest.mark.asyncio
+async def test_invalid_cached_dimension_is_repaired(fake_redis):
+    provider = CountingProvider()
+    service = EmbeddingService(provider=provider, cache_size=0)
+    await service.embed_query("q")
+    key = next(iter(fake_redis.data))
+    fake_redis.data[key] = "[0,1]"
+    assert len(await service.embed_query("q")) == provider.dimension
+    assert provider.embedded == ["q", "q"]
+    assert len(json.loads(fake_redis.data[key])) == provider.dimension

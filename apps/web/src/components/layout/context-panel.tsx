@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Brain, FileText, Network, X } from "lucide-react";
+import { FileText, Network, X } from "lucide-react";
 
 import { ChunkInspector } from "@/components/shared/chunk-inspector";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -108,7 +108,6 @@ export function ContextPanel() {
     ? liveSources
     : (lastAssistant?.sources ?? []);
   const documentSources = sources.filter((s) => s.kind !== "memory");
-  const memorySources = sources.filter((s) => s.kind === "memory");
   const toolCalls = isStreamingHere
     ? liveToolCalls
     : (lastAssistant?.toolCalls ?? []).map((call) => ({
@@ -155,9 +154,6 @@ export function ContextPanel() {
                 </span>
               )}
             </TabsTrigger>
-            <TabsTrigger value="memory" className="flex-1">
-              Memory
-            </TabsTrigger>
             <TabsTrigger value="agents" className="flex-1">
               Agents
             </TabsTrigger>
@@ -173,18 +169,6 @@ export function ContextPanel() {
                 icon={FileText}
                 title="No sources yet"
                 description="Documents retrieved to ground an answer will appear here with similarity scores."
-              />
-            )}
-          </TabsContent>
-
-          <TabsContent value="memory" className="mt-0 h-full">
-            {memorySources.length > 0 ? (
-              <SourceList sources={memorySources} onOpen={openSource} />
-            ) : (
-              <EmptyState
-                icon={Brain}
-                title="No memories used"
-                description="Memories recalled for the current conversation will appear here."
               />
             )}
           </TabsContent>

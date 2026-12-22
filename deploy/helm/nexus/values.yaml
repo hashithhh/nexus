@@ -1,0 +1,142 @@
+# Default values for the nexus chart. PostgreSQL (with pgvector) and Redis are
+# external by default: set database.url and redis.url, or enable the dev.*
+# in-cluster instances for a throwaway environment.
+
+global:
+  imagePullPolicy: IfNotPresent
+
+images:
+  api:
+    repository: ghcr.io/OWNER/nexus-api
+    tag: latest
+  web:
+    repository: ghcr.io/OWNER/nexus-web
+    tag: latest
+  gateway:
+    repository: ghcr.io/OWNER/nexus-gateway
+    tag: latest
+
+# Settings shared by the API, workers and migration job. Keys become env vars.
+config:
+  ENV: production
+  LOG_LEVEL: INFO
+  EMBEDDING_PROVIDER: auto
+  CORS_ORIGINS: https://nexus.example.com
+  ATTRIBUTION_ENABLED: "true"
+
+secrets:
+  # Use an existing Secret instead of the chart-managed one. It must hold
+  # JWT_SECRET, DATABASE_URL, REDIS_URL and KEDA_POSTGRES_CONNECTION, plus
+  # any provider keys you set in config.
+  existingSecret: ""
+  jwtSecret: ""            # 32+ characters; required when existingSecret is empty
+  # Set GATEWAY_API_KEY here or in existingSecret to enable gateway auth.
+  extra: {}                # e.g. OPENAI_API_KEY: sk-...
+
+database:
+  # SQLAlchemy URL for the app.
+  url: ""
+  # libpq sslmode KEDA uses when it derives its own connection string.
+  kedaSslMode: require
+
+redis:
+  url: ""
+
+api:
+  replicas: 2
+  port: 8000
+  uvicornWorkers: 1
+  # In-process job workers per API process when worker.enabled is false.
+  # With a dedicated worker Deployment, the API always uses zero.
+  jobWorkers: 2
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  pdb:
+    minAvailable: 1
+
+# Durable job workers (python -m app.services.jobs). One worker claims one
+# job at a time; KEDA scales replicas on queued + running jobs.
+worker:
+  enabled: true
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  # Without KEDA, run this many workers.
+  replicas: 1
+  keda:
+    enabled: true
+    minReplicas: 0
+    maxReplicas: 8
+    # Target outstanding jobs per worker replica.
+    jobsPerWorker: 2
+    pollingInterval: 5
+    cooldownPeriod: 60
+
+migrations:
+  # Created once per release revision; API and worker pods wait until the
+  # schema reaches head before starting.
+  enabled: true
+  ttlSecondsAfterFinished: 3600
+
+gateway:
+  enabled: true
+  replicas: 1
+  port: 8080
+  routing: least_latency
+  queueTimeoutSeconds: 30
+  # Same format as GATEWAY_BACKENDS (see apps/gateway/README.md).
+  # Stored in a dedicated gateway Secret, including any backend api_key.
+  backends:
+    - name: ollama
+      kind: ollama
+      url: http://ollama.models.svc.cluster.local:11434
+      model: qwen3:4b-instruct-2507-q4_K_M
+      aliases: [default]
+      max_concurrency: 1
+      max_queue: 8
+      priority: 0
+  # When true the API sends completions to the gateway.
+  useForApi: true
+  model: default
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 256Mi}
+
+web:
+  enabled: true
+  replicas: 1
+  port: 3000
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+
+ingress:
+  enabled: false
+  className: ""
+  host: nexus.example.com
+  annotations: {}
+  tls: []
+
+# Throwaway in-cluster datastores for local clusters and CI. Data lives in an
+# emptyDir and is lost when the pod restarts. Not for production.
+dev:
+  postgres:
+    enabled: false
+    image: pgvector/pgvector:pg16
+    password: nexus-dev-password
+  redis:
+    enabled: false
+    image: redis:7-alpine
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1001
+  runAsGroup: 1001
+  fsGroup: 1001
+  seccompProfile: {type: RuntimeDefault}
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}

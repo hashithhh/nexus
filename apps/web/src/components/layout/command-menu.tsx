@@ -3,12 +3,11 @@
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Brain,
+  Activity,
   Library,
   LogOut,
   MessageSquare,
   Moon,
-  Network,
   PanelLeft,
   Plus,
   Settings,
@@ -32,9 +31,8 @@ import { useUiStore } from "@/store/ui-store";
 
 const NAV_COMMANDS = [
   { href: "/chat", label: "Go to Chat", icon: MessageSquare },
-  { href: "/agents", label: "Go to Agents", icon: Network },
-  { href: "/memory", label: "Go to Memory", icon: Brain },
   { href: "/knowledge", label: "Go to Knowledge", icon: Library },
+  { href: "/activity", label: "Go to Activity", icon: Activity },
   { href: "/settings", label: "Go to Settings", icon: Settings },
 ];
 

@@ -30,6 +30,7 @@ distance is ``-cosine`` and ``score = -distance`` matches pgvector's
 
 from __future__ import annotations
 
+import asyncio
 import math
 import uuid
 from collections.abc import Callable
@@ -121,6 +122,28 @@ class LodestoneClient:
         body = {"vector": normalise(vector), "k": k, "ef": max(ef, k)}
         data = await self._call("POST", "/v1/search", body)
         return [(int(hit["id"]), float(hit["distance"])) for hit in data["hits"]]
+
+
+async def delete_vectors(
+    client: LodestoneClient, keys: list[int], *, attempts: int = 3
+) -> list[int]:
+    """Delete ``keys`` from Lodestone, retrying each a few times.
+
+    Returns the keys still present after the last attempt. A key that is
+    already gone counts as deleted (the client treats a DELETE 404 as done).
+    """
+    failed: list[int] = []
+    for key in keys:
+        for attempt in range(attempts):
+            try:
+                await client.delete(key)
+                break
+            except LodestoneError:
+                if attempt == attempts - 1:
+                    failed.append(key)
+                else:
+                    await asyncio.sleep(0.2 * 2**attempt)
+    return failed
 
 
 _shared_client: LodestoneClient | None = None

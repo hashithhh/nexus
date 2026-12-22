@@ -19,7 +19,9 @@ export default defineConfig({
     colorScheme: "dark",
   },
   webServer: {
-    command: "npm run dev -- -p 3100",
+    command: process.env.CI
+      ? "npm run start -- -p 3100"
+      : "npm run dev -- -p 3100",
     url: "http://localhost:3100/login",
     reuseExistingServer: !process.env.CI,
     timeout: 180_000,

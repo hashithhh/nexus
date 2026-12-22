@@ -5,7 +5,7 @@ calls `assess_content()` on the raw completion and either rejects it
 (`SafetyVerdict.blocked`) or lets it through with a flag attached
 (`SafetyVerdict.flagged`) for the caller to surface.
 
-Deterministic and rule-based, like `app/memory/extraction.py` (ADR 0006: code
+Deterministic and rule-based (ADR 0006: code
 over prompts for behaviour that must be testable) rather than a second LLM
 call to moderate the first. This is a floor, not a comprehensive classifier:
 the patterns below catch specific, high-confidence phrasings of the most

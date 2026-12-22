@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -52,11 +53,15 @@ class ChatMessage(Base, TimestampMixin):
     agent_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     model_used: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    interrupted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    sources: Mapped[list | None] = mapped_column(
+    flagged: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    flagged_categories: Mapped[list[str] | None] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=True
     )
-    tool_calls: Mapped[list | None] = mapped_column(
+    interrupted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    sources: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON().with_variant(JSONB, "postgresql"), nullable=True
+    )
+    tool_calls: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=True
     )
     reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -16,6 +16,7 @@ from pydantic import (
     PostgresDsn,
     RedisDsn,
     field_validator,
+    model_validator,
 )
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -69,16 +70,28 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     together_api_key: str | None = None
     default_llm_model: str = "gpt-4o-mini"
-    # Optional explicit provider override (openai | anthropic | groq | together).
+    # Optional explicit provider override
+    # (openai | anthropic | groq | together | ollama | gateway).
     # When unset, the provider is inferred from the model name, then from
     # whichever single API key is configured.
     llm_provider: str | None = None
+    ollama_socket: str | None = None
+    # LLM_PROVIDER=gateway sends every completion to the model gateway
+    # (apps/gateway), which owns queueing, health checks and fallback across
+    # local backends. The model name is passed through as a gateway alias.
+    gateway_url: str | None = None
+    gateway_api_key: str = ""
+    fallback_provider: Literal["openai", "anthropic", "groq", "together"] | None = None
+    fallback_model: str | None = None
+    provider_deadline_seconds: float = Field(default=65, gt=0, le=300)
+    stream_replay_seconds: int = Field(default=0, ge=0, le=300)
 
     # --- RAG / Embeddings ---
     # auto → OpenAI when OPENAI_API_KEY is set, else the offline hash provider
     # (which has no semantic content — see rag/embeddings/service.py).
     # Force one with "openai" or "local".
     embedding_provider: str = "auto"
+    minilm_dir: str = "~/.cache/nexus/minilm"
     embedding_model: str = "text-embedding-3-small"
     # Model name recorded alongside hash vectors. Distinct from
     # `embedding_model` so switching providers cannot leave rows claiming to be
@@ -123,60 +136,24 @@ class Settings(BaseSettings):
     # floor is not the "least bad" answer — it is not an answer, and retrieval
     # returns nothing rather than handing the model irrelevant text to cite.
     rag_min_relevance: float = 0.28
-    memory_retrieval_top_k: int = 5
-    memory_retrieval_score_threshold: float = 0.15
-    memory_extraction_enabled: bool = True
-
-    # --- Memory pipeline (Phase 3, Milestone 3) ---
-    # Composite ranking: score = w_sim*similarity + w_imp*importance + w_rec*recency.
-    memory_ranking_similarity_weight: float = 0.55
-    memory_ranking_importance_weight: float = 0.25
-    memory_ranking_recency_weight: float = 0.20
-    memory_recency_half_life_days: float = 30.0
-    memory_min_combined_score: float = 0.2
-    memory_result_dedup_threshold: float = 0.75
-    # Evolution thresholds (cosine similarity of stored vs candidate content).
-    memory_duplicate_threshold: float = 0.95
-    memory_merge_threshold: float = 0.90
-    # Fusion: hard cap on memory context injected into prompts (~4 chars/token).
-    memory_context_token_budget: int = 600
-    # Extraction: drop candidates below this importance; record interaction summaries.
-    memory_extraction_min_importance: float = 0.25
-    memory_capture_interactions: bool = True
-    # Decay: prune memories once decayed importance falls below the floor.
-    memory_decay_enabled: bool = True
-    memory_decay_half_life_days: float = 45.0
-    memory_decay_prune_floor: float = 0.05
-    memory_decay_min_age_days: float = 30.0
+    # Hard cap on document context injected into prompts (~4 chars/token).
+    rag_context_token_budget: int = 600
 
     # --- Attribution (Phase 6) ---
     # Causal attribution runs entirely off the request path. When disabled, the
     # capture scheduler is a no-op and no attribution rows are written.
+    job_workers: int = Field(default=2, ge=0, le=32)
+    job_lease_seconds: int = Field(default=120, ge=5)
+    job_max_attempts: int = Field(default=4, ge=1, le=10)
+    job_owner_limit: int = Field(default=128, ge=1)
     attribution_enabled: bool = True
+    attribution_concurrency: int = Field(default=2, ge=1)
+    attribution_max_pending: int = Field(default=128, ge=1)
     # A claim scoring below this support is treated as ungrounded by the
     # retrieved set — the hallucination signal surfaced to callers.
     attribution_support_threshold: float = 0.35
     # Edges below this causal score are noise and are not persisted.
     attribution_edge_min_causal_score: float = 0.05
-    # Recalibration: below this many measured retrievals the learner declines to
-    # train, so early noise never reshapes ranking.
-    recalibration_min_samples: int = 20
-    # Training runs periodically in the background. It only writes weight sets;
-    # whether they reach ranking is a separate switch (recalibration_enabled),
-    # so leaving training on costs nothing but keeps the loop closed.
-    recalibration_training_enabled: bool = True
-    recalibration_train_interval_minutes: float = 60.0
-    # Hysteresis. A freshly trained weight set only goes live if it beats the
-    # incumbent on held-out data by this margin (mean log loss). Without it a
-    # single unlucky training round could flip ranking; with it, ranking only
-    # moves on evidence that the challenger is genuinely better.
-    recalibration_promotion_margin: float = 0.01
-    # Applying learned weights is the one part of Phase 6 on the request path,
-    # so it is opt-in. Off (or untrained) means ranking is exactly Phase 3's.
-    recalibration_enabled: bool = False
-    # Share of the final score taken from the learned model; the remainder
-    # stays with the existing hybrid + rerank blend.
-    recalibration_blend_weight: float = 0.5
 
     # --- Shared cache (Phase 7) ---
     # Redis tier behind the in-process caches. Matters under a load balancer:
@@ -199,12 +176,11 @@ class Settings(BaseSettings):
     rate_limit_auth_per_minute: int = 10
 
     # --- Compliance / safety (Phase 9) ---
-    # Rule-based check on every generated answer before it is returned or
-    # stored to memory — see app/agents/safety.py. Off only for tests that
+    # Rule-based check on every generated answer before it is returned
+    # — see app/agents/safety.py. Off only for tests that
     # need to exercise pre-safety-layer behaviour verbatim.
     content_safety_enabled: bool = True
-    # Shared by document ingestion (app/rag/ingestion) and memory storage
-    # (app/memory/persistent.py) — see app/core/pii.py.
+    # Applied by document ingestion (app/rag/ingestion) — see app/core/pii.py.
     pii_redaction_enabled: bool = True
 
     # --- Observability ---
@@ -278,6 +254,34 @@ class Settings(BaseSettings):
         if v.startswith("change-me"):
             raise ValueError("JWT_SECRET must be changed from the default placeholder")
         return v
+
+    @model_validator(mode="after")
+    def _refuse_published_secret_outside_dev(self) -> Settings:
+        # Anyone who has read this repository can sign tokens with a secret
+        # it publishes, so a deployed environment must not run on one. Local
+        # development and tests may, so `cp .env.example .env` still starts.
+        if self.env in ("staging", "production") and is_placeholder_secret(self.jwt_secret):
+            raise ValueError(
+                "JWT_SECRET is a published example or placeholder value; generate one with "
+                "`python -c 'import secrets; print(secrets.token_urlsafe(48))'`"
+            )
+        return self
+
+
+# Substrings that mark a secret as an example rather than a real key. The
+# .env.example value, the CI and kind values, and anything copied from docs all
+# contain one of them.
+_PLACEHOLDER_MARKERS = ("change-me", "changeme", "dev-only", "insecure", "not-for-production")
+
+
+def is_placeholder_secret(secret: str) -> bool:
+    """True for a published example secret or one too repetitive to be random."""
+    lowered = secret.lower()
+    if any(marker in lowered for marker in _PLACEHOLDER_MARKERS):
+        return True
+    # A random 32+ character secret has far more distinct characters than
+    # this; "aaaa…" or "12341234…" does not.
+    return len(set(secret)) < 10
 
 
 @lru_cache(maxsize=1)

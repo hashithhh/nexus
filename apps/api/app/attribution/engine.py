@@ -169,7 +169,38 @@ class CausalScorer:
             return 0.0
         coverage = self._coverage(claim_terms, indices)
         semantic = max((similarities[i] for i in indices), default=0.0)
-        return _COVERAGE_WEIGHT * coverage + _SEMANTIC_WEIGHT * max(semantic, 0.0)
+        blended = _COVERAGE_WEIGHT * coverage + _SEMANTIC_WEIGHT * max(semantic, 0.0)
+        return blended * self.numbers_found(claim_terms, indices)
+
+    def numbers_found(self, claim_terms: set[str], indices: list[int] | None = None) -> float:
+        """Share of the claim's numbers that appear in the subset.
+
+        A number is the fact a reader is most likely to act on and the one a
+        model most often gets wrong, yet as one term among many it carries
+        little coverage weight, so "efficiency was 31 percent" would score
+        almost as well as the source's "24 percent". Requiring each number to
+        appear scales support down for every figure the chunks do not contain.
+        """
+        numbers = {
+            term
+            for term in claim_terms
+            if not term.startswith("@") and any(ch.isdigit() for ch in term)
+        }
+        if not numbers:
+            return 1.0
+        if indices is None:
+            indices = list(range(len(self._chunk_terms)))
+        vocabulary: set[str] = set()
+        for i in indices:
+            vocabulary |= self._chunk_terms[i]
+        matched = numbers & vocabulary
+        bindings = {term.split(":", 1)[0] for term in vocabulary if term.startswith("@")}
+        for term in claim_terms:
+            if term.startswith("@") and term not in vocabulary:
+                unit, number = term.split(":", 1)
+                if unit in bindings:
+                    matched.discard(number)
+        return len(matched) / len(numbers)
 
     def contributions(
         self, claim_terms: set[str], similarities: list[float]
@@ -217,11 +248,37 @@ class CausalScorer:
 
     @staticmethod
     def _terms(text: str) -> set[str]:
-        return {
-            token
-            for token in re.findall(r"[a-z0-9]+", text.lower())
-            if token not in _STOPWORDS and len(token) > 1
-        }
+        # Keep signed decimal quantities intact, including single digits. A
+        # bracketed citation index is metadata, not part of the assertion.
+        text = re.sub(r"\[\d+(?:\s*,\s*\d+)*\]", " ", text.lower())
+        tokens = re.findall(
+            r"(?<!\w)[+\u2212-]?(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)"
+            r"|[a-z0-9]+|%|[;.!?]",
+            text,
+        )
+        terms: set[str] = set()
+        for i, token in enumerate(tokens):
+            if token[-1].isdigit() and not token[0].isalpha():
+                number = token.replace(",", "").replace("\u2212", "-").lstrip("+")
+                # Normalize exactly, without rounding long decimals through a float.
+                sign = "-" if number.startswith("-") else ""
+                whole, _, fraction = number.removeprefix("-").partition(".")
+                number = sign + (whole.lstrip("0") or "0")
+                fraction = fraction.rstrip("0")
+                if fraction:
+                    number += "." + fraction
+                terms.add(number)
+                # Keep the local quantity-to-unit association. Only compare
+                # bindings when the evidence actually names the same unit.
+                if i + 1 < len(tokens):
+                    unit = tokens[i + 1]
+                    if unit == "%":
+                        unit = "percent"
+                    if unit.isalpha() and len(unit) > 1 and unit not in _STOPWORDS:
+                        terms.add(f"@{unit}:{number}")
+            elif len(token) > 1 and token not in _STOPWORDS:
+                terms.add(token)
+        return terms
 
 
 class CausalAttributionEngine:
@@ -234,7 +291,6 @@ class CausalAttributionEngine:
 
     async def analyze(self, run: AttributionRun) -> list[ScoredClaim]:
         """Decompose the answer, measure causality, persist claims and edges."""
-        settings = get_settings()
         retrievals = (
             (
                 await self.db.execute(
@@ -247,7 +303,14 @@ class CausalAttributionEngine:
             .all()
         )
 
-        claims = self.decomposer.decompose(run.answer)
+        scored = await self.score(run.answer, list(retrievals))
+        await self.persist(run, scored)
+        return scored
+
+    async def score(self, answer: str, retrievals: list[AttributionRetrieval]) -> list[ScoredClaim]:
+        """Score detached inputs without holding a database connection."""
+        settings = get_settings()
+        claims = self.decomposer.decompose(answer)
         scored_claims: list[ScoredClaim] = []
 
         if claims and retrievals:
@@ -255,8 +318,8 @@ class CausalAttributionEngine:
             chunk_vectors = await self.embedding_service.embed_documents(
                 [r.content for r in retrievals]
             )
-            for claim in claims:
-                claim_vector = await self.embedding_service.embed_query(claim.text)
+            vectors = await self.embedding_service.embed_queries([claim.text for claim in claims])
+            for claim, claim_vector in zip(claims, vectors, strict=True):
                 similarities = [_cosine(claim_vector, v) for v in chunk_vectors]
                 claim_terms = CausalScorer._terms(claim.text)
                 support, per_chunk = scorer.contributions(claim_terms, similarities)
@@ -276,7 +339,10 @@ class CausalAttributionEngine:
                     ScoredClaim(
                         claim=claim,
                         support=support,
-                        supported=support >= settings.attribution_support_threshold,
+                        # One wrong figure makes the claim wrong, however much
+                        # of the rest matches, so every number must appear.
+                        supported=support >= settings.attribution_support_threshold
+                        and scorer.numbers_found(claim_terms) == 1.0,
                         contributions=contributions,
                     )
                 )
@@ -285,10 +351,9 @@ class CausalAttributionEngine:
                 ScoredClaim(claim=claim, support=0.0, supported=False) for claim in claims
             ]
 
-        await self._persist(run, scored_claims)
         return scored_claims
 
-    async def _persist(self, run: AttributionRun, scored_claims: list[ScoredClaim]) -> None:
+    async def persist(self, run: AttributionRun, scored_claims: list[ScoredClaim]) -> None:
         for scored in scored_claims:
             row = AttributionClaim(
                 run_id=run.id,

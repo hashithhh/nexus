@@ -3,8 +3,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { ThemeProvider } from "next-themes";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
+import { useAuthStore } from "@/store/auth-store";
+import { useAgentsStore } from "@/store/agents-store";
+import { useChatStore } from "@/store/chat-store";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -19,6 +22,21 @@ export function Providers({ children }: { children: ReactNode }) {
           },
         },
       }),
+  );
+
+  useEffect(
+    () =>
+      useAuthStore.subscribe((next, previous) => {
+        if (
+          next.accessToken &&
+          (!previous.user || next.user?.id === previous.user.id)
+        )
+          return;
+        queryClient.clear();
+        useAgentsStore.getState().clearRuns();
+        useChatStore.getState().reset();
+      }),
+    [queryClient],
   );
 
   return (

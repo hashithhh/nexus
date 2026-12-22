@@ -3,12 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "workspaces": [
-    "apps/*",
-    "packages/*"
+    "apps/*"
   ],
   "scripts": {
     "dev": "turbo run dev",
-    "build": "npm run build --workspace @research/ts-types && npm run build --workspace @research/api-contracts && npm run build --workspace research-api && npm run build --workspace research-web",
+    "build": "npm run build --workspace research-api && npm run build --workspace research-web",
     "lint": "npm --workspaces --if-present run lint",
     "test": "npm --workspaces --if-present run test",
     "type-check": "npm --workspaces --if-present run type-check",

@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { Contrast, Monitor, Moon, ShieldAlert, Sun } from "lucide-react";
+import { Contrast, Monitor, Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { toast } from "sonner";
 
@@ -24,12 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import { useMounted } from "@/hooks/use-mounted";
 import { api, ApiClientError } from "@/lib/api-client";
-import type {
-  AdminHardDeleteResult,
-  AdminUserExport,
-  MemoryListResponse,
-} from "@/lib/api-types";
-import { qk } from "@/lib/query-keys";
+import type { AdminHardDeleteResult, AdminUserExport } from "@/lib/api-types";
 import { useAuthStore } from "@/store/auth-store";
 import { useSettingsStore } from "@/store/settings-store";
 import { cn } from "@/lib/utils";
@@ -38,10 +32,8 @@ const SECTIONS = [
   { id: "profile", label: "Profile" },
   { id: "appearance", label: "Appearance" },
   { id: "models", label: "Models" },
-  { id: "memory", label: "Memory" },
   { id: "admin", label: "Admin" },
   { id: "about", label: "About" },
-  { id: "danger", label: "Danger zone" },
 ] as const;
 
 function Section({
@@ -74,18 +66,8 @@ export default function SettingsPage() {
   const mounted = useMounted();
   const user = useAuthStore((s) => s.user);
   const { theme, setTheme } = useTheme();
-  const queryClient = useQueryClient();
-  const {
-    model,
-    temperature,
-    maxTokens,
-    setModel,
-    setTemperature,
-    setMaxTokens,
-  } = useSettingsStore();
-
-  const [forgetOpen, setForgetOpen] = useState(false);
-  const [forgetText, setForgetText] = useState("");
+  const { temperature, maxTokens, setTemperature, setMaxTokens } =
+    useSettingsStore();
 
   const isAdmin = user?.role === "admin";
   const visibleSections = isAdmin
@@ -103,35 +85,13 @@ export default function SettingsPage() {
       return Math.round(performance.now() - start);
     },
     onSuccess: (latency) =>
-      toast.success("API operational", { description: `${latency}ms round trip` }),
-    onError: () => toast.error("API unreachable", {
-      description: "Check that the backend is running.",
-    }),
-  });
-
-  const forgetAll = useMutation({
-    mutationFn: async () => {
-      let deleted = 0;
-      for (let i = 0; i < 10; i++) {
-        const page = await api.get<MemoryListResponse>(
-          "/api/v1/memories?limit=200",
-        );
-        if (page.items.length === 0) break;
-        await Promise.all(
-          page.items.map((m) => api.delete(`/api/v1/memories/${m.id}`)),
-        );
-        deleted += page.items.length;
-        if (page.items.length >= page.total) break;
-      }
-      return deleted;
-    },
-    onSuccess: (deleted) => {
-      queryClient.invalidateQueries({ queryKey: qk.memories });
-      setForgetOpen(false);
-      setForgetText("");
-      toast.success(`Forgot ${deleted} memories`);
-    },
-    onError: () => toast.error("Couldn't clear memories. Try again."),
+      toast.success("API operational", {
+        description: `${latency}ms round trip`,
+      }),
+    onError: () =>
+      toast.error("API unreachable", {
+        description: "Check that the backend is running.",
+      }),
   });
 
   // Admin-only (Phase 9): data export / hard delete for a target user,
@@ -155,7 +115,7 @@ export default function SettingsPage() {
       link.click();
       URL.revokeObjectURL(url);
       toast.success("Export downloaded", {
-        description: `${data.sessions.length} sessions · ${data.memories.length} memories · ${data.documents.length} documents`,
+        description: `${data.sessions.length} sessions · ${data.documents.length} documents`,
       });
     },
     onError: (err) =>
@@ -227,10 +187,7 @@ export default function SettingsPage() {
               <li key={section.id}>
                 <a
                   href={`#${section.id}`}
-                  className={cn(
-                    "block rounded-md px-2.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground",
-                    section.id === "danger" && "text-destructive/80",
-                  )}
+                  className="block rounded-md px-2.5 py-1.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
                 >
                   {section.label}
                 </a>
@@ -301,77 +258,70 @@ export default function SettingsPage() {
             title="Models"
             description="Applied to every agent query. Empty values use backend defaults."
           >
-            <div className="space-y-5">
-              <div className="space-y-2">
-                <Label htmlFor="model">Model override</Label>
-                <Input
-                  id="model"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder="Backend default"
-                  className="font-mono text-xs"
-                />
-              </div>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label>Temperature</Label>
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                      {temperature !== null ? temperature.toFixed(2) : "default"}
-                    </span>
-                    {temperature !== null && (
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => setTemperature(null)}
-                      >
-                        Reset
-                      </Button>
-                    )}
+            <details>
+              <summary className="cursor-pointer text-sm font-medium">
+                Advanced model settings
+                {temperature != null || maxTokens != null ? " · Custom" : ""}
+              </summary>
+              <div className="mt-4 space-y-5">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label>Temperature</Label>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                        {temperature !== null
+                          ? temperature.toFixed(2)
+                          : "default"}
+                      </span>
+                      {temperature !== null && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setTemperature(null)}
+                        >
+                          Reset
+                        </Button>
+                      )}
+                    </div>
                   </div>
+                  <Slider
+                    value={[temperature ?? 0.7]}
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    onValueChange={([value]) => setTemperature(value)}
+                    aria-label="Temperature"
+                  />
                 </div>
-                <Slider
-                  value={[temperature ?? 0.7]}
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  onValueChange={([value]) => setTemperature(value)}
-                  aria-label="Temperature"
-                />
+                <div className="space-y-2">
+                  <Label htmlFor="max-tokens">Max tokens</Label>
+                  <Input
+                    id="max-tokens"
+                    type="number"
+                    min={1}
+                    value={maxTokens ?? ""}
+                    onChange={(e) =>
+                      setMaxTokens(
+                        e.target.value ? Number(e.target.value) : null,
+                      )
+                    }
+                    placeholder="Backend default"
+                    className="w-40 font-mono text-xs"
+                  />
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="max-tokens">Max tokens</Label>
-                <Input
-                  id="max-tokens"
-                  type="number"
-                  min={1}
-                  value={maxTokens ?? ""}
-                  onChange={(e) =>
-                    setMaxTokens(
-                      e.target.value ? Number(e.target.value) : null,
-                    )
-                  }
-                  placeholder="Backend default"
-                  className="w-40 font-mono text-xs"
-                />
-              </div>
-            </div>
-          </Section>
-
-          <Section
-            id="memory"
-            title="Memory"
-            description="Nexus extracts and recalls memories automatically during chats."
-          >
-            <div className="flex items-center justify-between gap-4">
-              <p className="text-[12.5px] text-muted-foreground">
-                Browse, search, and delete individual memories in the memory
-                dashboard.
-              </p>
-              <Button variant="outline" size="sm" asChild>
-                <Link href="/memory">Open memory</Link>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4"
+                onClick={() => {
+                  setTemperature(null);
+                  setMaxTokens(null);
+                }}
+              >
+                Restore server defaults
               </Button>
-            </div>
+            </details>
           </Section>
 
           {isAdmin && (
@@ -419,13 +369,9 @@ export default function SettingsPage() {
           <Section
             id="about"
             title="About"
-            description="Nexus — AI. Memory. Intelligence."
+            description="Nexus — documents, answers and the evidence behind them."
           >
             <dl className="space-y-2.5 text-[12.5px]">
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Version</dt>
-                <dd className="font-mono text-xs">0.1.0 · phase 4</dd>
-              </div>
               <div className="flex justify-between">
                 <dt className="text-muted-foreground">API endpoint</dt>
                 <dd className="font-mono text-xs">
@@ -447,70 +393,8 @@ export default function SettingsPage() {
               </div>
             </dl>
           </Section>
-
-          <Section
-            id="danger"
-            title="Danger zone"
-            description="Irreversible actions. Proceed with care."
-          >
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="flex items-center gap-1.5 text-[13px] font-medium text-destructive">
-                  <ShieldAlert className="h-4 w-4" />
-                  Forget all memories
-                </p>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">
-                  Permanently deletes every stored memory from the backend.
-                </p>
-              </div>
-              <Button
-                variant="destructive"
-                size="sm"
-                onClick={() => setForgetOpen(true)}
-              >
-                Forget everything
-              </Button>
-            </div>
-          </Section>
         </div>
       </div>
-
-      <Dialog open={forgetOpen} onOpenChange={setForgetOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Forget all memories</DialogTitle>
-            <DialogDescription>
-              Every memory Nexus has formed about you will be permanently
-              deleted. Type <span className="font-mono text-destructive">FORGET</span>{" "}
-              to confirm.
-            </DialogDescription>
-          </DialogHeader>
-          <Input
-            value={forgetText}
-            onChange={(e) => setForgetText(e.target.value)}
-            placeholder="FORGET"
-            aria-label="Type FORGET to confirm"
-            className="font-mono"
-          />
-          <DialogFooter>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setForgetOpen(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={forgetText !== "FORGET" || forgetAll.isPending}
-              onClick={() => forgetAll.mutate()}
-            >
-              {forgetAll.isPending ? "Forgetting…" : "Forget all memories"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {isAdmin && (
         <Dialog open={adminDeleteOpen} onOpenChange={setAdminDeleteOpen}>
@@ -519,9 +403,11 @@ export default function SettingsPage() {
               <DialogTitle>Hard-delete user</DialogTitle>
               <DialogDescription>
                 Permanently deletes user{" "}
-                <span className="font-mono text-destructive">{adminUserId}</span>{" "}
-                and everything they own — chat history, memories, documents,
-                and workspace memberships. Cannot be undone. Type{" "}
+                <span className="font-mono text-destructive">
+                  {adminUserId}
+                </span>{" "}
+                and everything they own — chat history, memories, documents, and
+                workspace memberships. Cannot be undone. Type{" "}
                 <span className="font-mono text-destructive">DELETE</span> to
                 confirm.
               </DialogDescription>
@@ -544,7 +430,9 @@ export default function SettingsPage() {
               <Button
                 variant="destructive"
                 size="sm"
-                disabled={adminDeleteText !== "DELETE" || hardDeleteUser.isPending}
+                disabled={
+                  adminDeleteText !== "DELETE" || hardDeleteUser.isPending
+                }
                 onClick={() => hardDeleteUser.mutate()}
               >
                 {hardDeleteUser.isPending ? "Deleting…" : "Hard delete user"}

@@ -1,18 +1,29 @@
-# Multi-Agent AI Research Platform
+# Nexus
 
-A multi-agent AI research platform whose answers are *verifiable*: after every
-answer, the system measures which retrieved chunks causally produced which
-claim — necessity and sufficiency, not merely which sources were cited. Those
-measurements are surfaced per claim in the UI and fed back into retrieval
-ranking, so the system learns from what actually supported its answers. Around
-that core it does the usual work of a research assistant: routing queries to
-specialist agents, hybrid retrieval over ingested documents, and long-term
-memory.
+Nexus is a research workspace for asking questions about documents and checking the evidence behind an answer. Open a highlighted claim to see its strongest supporting passage and how its support score changes when that passage is removed.
 
-> **Status:** deployed and running. Phases 1–6 shipped, including the causal
-> attribution and recalibration loop. See [`docs/ROADMAP.md`](docs/ROADMAP.md)
-> for what is and is not done, and
-> [`docs/PHASE6_BENCHMARK.md`](docs/PHASE6_BENCHMARK.md) for measured results.
+[Try the sample document](docs/demo/README.md) · [Inspect measured results](docs/EVIDENCE.md) · [Run local models and workers](docs/OPERATIONS.md) · [Explore the architecture](docs/ARCHITECTURE.md) · [View the mobile layout](docs/screenshots/mobile.png)
+
+![Nexus chat workspace with an upload control and four research prompts](docs/screenshots/workspace.png)
+
+*Production build shown with a synthetic account on the local review stack.*
+
+## Engineering results
+
+- A [Helm chart](deploy/helm/nexus) with [KEDA](docs/EVIDENCE.md#kubernetes-and-keda) scales job workers from zero on queue depth: 0 to 4 workers in about 22 s for a 100-job burst on kind. Its first run found that one account's background ingestion could take the API offline: a `FOR UPDATE` admission lock waited behind workers' foreign-key locks until the connection pool ran out. That lock is now `FOR NO KEY UPDATE`.
+- A [quality gate](docs/EVIDENCE.md#quality-gate) runs in backend CI on every push and pull request that touches the API. Its first run showed the evidence checker accepted claims with a changed number ("31 percent" against a source saying 24); it now flags 12 of 12. Qwen3 4B through the gateway answered 14 of 14 questions and refused all 5 unanswerable ones on this deliberately easy set.
+- A [model gateway](apps/gateway/README.md) queues, health-checks and fails over between Ollama and llama.cpp. On one laptop, [weighting by measured speed](docs/EVIDENCE.md#model-gateway) kept 58 tok/s where naive balancing fell to 31. Killing the primary mid-run moved all eight waiting requests to the other backend.
+- A [worker crash drill](docs/EVIDENCE.md#worker-crash-recovery) killed the first claimant. A second worker saved one document in 5.052 seconds from the first claim with a five-second test lease. [Inspect the recorded events](docs/evidence/recovery.json).
+- A [30-minute local workload](docs/EVIDENCE.md) with 500 simulated readers produced 177,548 requests at 75 ms p95 with 48 disconnects. A shorter follow-up recorded zero failures and higher p95 latency. Neither run generated answers.
+- Across [300 SciFact test queries](docs/evidence/scifact.json), hybrid retrieval reached .680 nDCG@10 versus .652 for BM25. The comparison against MiniLM alone was inconclusive.
+
+[View job history after a local model turn](docs/screenshots/activity.png)
+
+## How evidence reaches an answer
+
+1. The research agent runs a hybrid search (vector + keyword) over your documents and the recent conversation.
+2. The agent builds a prompt within its context budget. Citations and background attribution use the document excerpts that actually fit.
+3. A background job estimates support for each claim using term coverage and embedding similarity, and marks a claim unsupported if any number it states is missing from the passages. It measures how much support remains after removing a passage. This estimates evidence strength. It cannot establish factual truth or reveal the model’s internal reasoning.
 
 ## Non-goals
 
@@ -21,10 +32,9 @@ memory.
   ecosystem, no visual workflow builder, and no attempt to match the surface
   area of LangChain or similar. Work that does not make answers more
   checkable is out of scope.
-- **No hosted multi-tenant SaaS in v1.** Every table carries `workspace_id`
-  and membership is RBAC-guarded, but that is a scaffold for future work, not
-  a tenancy boundary anyone should rely on today. See
-  [Tenancy & security model](docs/ARCHITECTURE.md#tenancy--security-model).
+- **Not multi-tenant.** Accounts are isolated by `owner_id`; there is no team
+  sharing, and the unused `workspace_id` columns are not a tenancy boundary.
+  See [Tenancy and security](docs/ARCHITECTURE.md#tenancy-and-security).
 
 ---
 
@@ -32,14 +42,14 @@ memory.
 
 ```
 ┌──────────────────────────────────────────────────────────────────┐
-│                        Next.js 14 Web App                        │
-│           (App Router · Tailwind · shadcn/ui · React Flow)       │
-│      Chat · Knowledge · Memory · Agent graph · Workspaces        │
+│                        Next.js 15 Web App                        │
+│           (App Router · Tailwind · shadcn/ui)                    │
+│            Chat · Knowledge · Activity · Settings                │
 └───────────────────────────────┬──────────────────────────────────┘
                                 │ HTTPS / JWT · SSE stream
 ┌───────────────────────────────▼──────────────────────────────────┐
 │                      FastAPI Backend (async)                     │
-│    Auth · Agents · Documents · Memory · Sessions · Workspaces    │
+│             Auth · Agents · Documents · Sessions                 │
 │                                                                  │
 │   ┌──────────────────────────────────────────────────────────┐   │
 │   │   Retrieve → Answer → Causal attribution (off-path)      │   │
@@ -54,35 +64,34 @@ memory.
           └────────────────┘        └────────────────┘
 ```
 
-Two datastores, two application containers. The API also exposes `/metrics` in
-Prometheus format — scrape it with whatever you already run; no observability
-stack ships in the compose file.
+PostgreSQL owns durable state. Redis handles caching and rate
+limits. The API exposes Prometheus metrics at `/metrics`. The optional monitoring overlay provides Prometheus, alert rules, Grafana and Jaeger.
 
 ## Monorepo layout
 
 ```
-mvp_1/
+nexus-ai/
 ├── apps/
-│   ├── web/                 # Next.js 14 frontend
-│   └── api/                 # FastAPI backend
-├── packages/                # Shared types, schemas, config
-│   ├── ts-types/            # Shared TypeScript types
-│   └── api-contracts/       # OpenAPI-generated client types
+│   ├── web/                 # Next.js 15 frontend (API types generated from api/openapi.json)
+│   ├── api/                 # FastAPI backend; openapi.json is the committed API contract
+│   └── gateway/             # OpenAI-compatible model gateway for Ollama / llama.cpp
+├── deploy/helm/nexus/       # Helm chart, KEDA-scaled workers
+├── infra/                   # Caddy (TLS), Prometheus / Grafana / Jaeger
 ├── .github/workflows/       # CI/CD
 ├── scripts/                 # Dev helpers
-└── docs/                    # Architecture & ADRs
+└── docs/                    # Architecture, evidence & ADRs
 ```
 
 ## Tech stack
 
 | Layer        | Technology |
 |--------------|------------|
-| Frontend     | Next.js 14 (App Router), TypeScript, Tailwind, React Flow, Zustand, shadcn/ui |
+| Frontend     | Next.js 15 (App Router), TypeScript, Tailwind, Zustand, shadcn/ui |
 | Backend      | FastAPI, Python 3.12, Pydantic v2, async |
 | LLM calls    | Direct HTTP via `httpx` — OpenAI-compatible + Anthropic Messages. No orchestration framework. |
 | Embeddings   | OpenAI `text-embedding-3-small` at 384 dims (Matryoshka), with an offline hash provider for tests |
-| Relational   | PostgreSQL + pgvector (async via SQLAlchemy + asyncpg) — documents, chunks, vectors, memory, attribution |
-| Cache        | Redis — shared embedding cache, rate limiting, leader lock |
+| Relational   | PostgreSQL + pgvector (async via SQLAlchemy + asyncpg) — documents, chunks, vectors, attribution |
+| Cache        | Redis — shared embedding cache, rate limiting |
 | Infra        | Docker, Docker Compose, GitHub Actions |
 
 ## Quick start
@@ -119,7 +128,7 @@ HTTPS reverse-proxy overlay (`docker-compose.prod.yml`) needed before
 putting this on a real host with internet traffic.
 
 ### 3. Register & sign in
-Open the web app, register a user, and you'll land on the dashboard.
+Open the web app and register to start a chat.
 
 ## Local development (without Docker)
 
@@ -133,8 +142,8 @@ npm install                       # installs turbo + all workspaces
 ```bash
 cd apps/api
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-# activate the venv, then turbo scripts find ruff/pytest/mypy on PATH
+pip install -c requirements.lock.txt -e ".[dev]"   # pinned to what the image ships
+cd ../..  # keep the environment active for the workspace commands
 ```
 
 ### Frontend
@@ -153,6 +162,20 @@ npm run dev           # start api + web in watch mode (persistent)
 > `pytest`, and `mypy` are on PATH (CI installs them globally).
 
 ## Testing
+
+For a reproducible check against PostgreSQL, activate the API environment and run
+`bash apps/api/scripts/check_attribution.sh` from the repository root. Docker starts
+a disposable pgvector database on loopback. The script applies migrations, rolls
+back and reapplies the latest revision, then runs 24 concurrent requests with a
+two-connection pool and zero overflow. It checks that every attribution run
+completed and that the pool was cleaned up. It uses synthetic text, a stubbed
+model and local embeddings. This checks concurrency and accounting, not answer
+quality.
+
+When upgrading a PostgreSQL deployment, run `alembic upgrade head` from
+`apps/api` before starting the updated API. Revision `0014_message_flags` retains
+moderation labels for new messages. Previous labels cannot be recovered.
+
 ```bash
 # Everything (via Turbo)
 npm test
@@ -167,18 +190,21 @@ cd apps/web && npm run test:e2e
 ## Documentation
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - [`docs/ROADMAP.md`](docs/ROADMAP.md)
-- [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) — auth, agents, sessions, documents, memory
+- [`docs/API_CONTRACTS.md`](docs/API_CONTRACTS.md) — auth, agents, sessions, documents
 - [`docs/SSE_PROTOCOL.md`](docs/SSE_PROTOCOL.md) — streaming event schema (SSE v2)
-- [`docs/NEXUS_FRONTEND_SPEC.md`](docs/NEXUS_FRONTEND_SPEC.md) — frontend design system + architecture
+- [`docs/NEXUS_FRONTEND_SPEC.md`](docs/NEXUS_FRONTEND_SPEC.md) — frontend design system (July 2026 blueprint; feature sections are historical)
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- [`docs/EVIDENCE.md`](docs/EVIDENCE.md) — measured results: quality gate, gateway, KEDA, retrieval, load
+- [`apps/gateway/README.md`](apps/gateway/README.md) — model gateway
+- [`deploy/helm/nexus/README.md`](deploy/helm/nexus/README.md) — Kubernetes chart and KEDA autoscaling
 - [`docs/adr/`](docs/adr/) — Architecture Decision Records
 
 ## LLM provider keys
 
-The agents call an LLM provider over HTTP; set at least one key in `.env`
+For [local Ollama](docs/OPERATIONS.md), no hosted model key is required. For a hosted provider, set at least one key in `.env`
 (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GROQ_API_KEY`, or
 `TOGETHER_API_KEY`). Without a key, the pipeline still runs and streams
-its routing/retrieval/tool events, but the final completion returns a
+its retrieval/tool events, but the final completion returns a
 graceful `error` event instead of generated text. Embeddings fall back to
 a deterministic offline hash, so document ingestion and RAG work without
 any key.

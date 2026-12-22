@@ -1,11 +1,10 @@
 """PII detection and redaction — Phase 9 compliance layer.
 
-Shared by document ingestion (`app/rag/ingestion/extractors.py`) and memory
-storage (`app/memory/persistent.py`) so the redaction rules live in exactly
-one place, mirroring how `app/core/audit.py` centralises credential
+Used by document ingestion (`app/rag/ingestion/extractors.py`) so the
+redaction rules live in exactly one place, mirroring how `app/core/audit.py` centralises credential
 redaction rather than letting every call site reinvent it.
 
-Deterministic and regex-based, like `app/memory/extraction.py` (ADR 0006:
+Deterministic and regex-based (ADR 0006:
 code over prompts for behaviour that must be testable). This is a floor, not
 a guarantee: it catches structured PII (emails, phone numbers, SSNs, credit
 card numbers) reliably and says nothing about free-text disclosures embedded

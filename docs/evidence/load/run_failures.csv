@@ -1,0 +1,7 @@
+Method,Name,Error,Occurrences,First Seen,Last Seen
+POST,/api/v1/documents/search,"ConnectionResetError(104, 'Connection reset by peer')",10,2026-12-19T11:24:04Z,2026-12-19T11:42:58Z
+GET,/api/v1/documents,"ConnectionResetError(104, 'Connection reset by peer')",5,2026-12-19T11:24:24Z,2026-12-19T11:42:42Z
+GET,/api/v1/sessions,"ConnectionResetError(104, 'Connection reset by peer')",14,2026-12-19T11:25:19Z,2026-12-19T11:43:02Z
+POST,/api/v1/documents/search,RemoteDisconnected('Remote end closed connection without response'),4,2026-12-19T11:32:25Z,2026-12-19T11:42:14Z
+GET,/api/v1/documents,RemoteDisconnected('Remote end closed connection without response'),6,2026-12-19T11:22:46Z,2026-12-19T11:48:00Z
+GET,/api/v1/sessions,RemoteDisconnected('Remote end closed connection without response'),9,2026-12-19T11:21:15Z,2026-12-19T11:36:40Z

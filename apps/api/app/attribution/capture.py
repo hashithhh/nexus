@@ -1,13 +1,7 @@
-"""Off-path capture of what an agent turn retrieved.
+"""Persist the live turn snapshot off the request path.
 
-The capture *reconstructs* retrieval by re-running the same query through
-:class:`MemoryPipeline`, rather than threading the live retrieval set out of
-the agent execution path. The embedding provider (local hashing) and the
-lexical reranker are deterministic, so the reconstructed chunk set matches what
-the turn actually used — and the request path (Phases 1-5) stays untouched.
-
-This runs in a background task on its own DB session (see
-:mod:`app.attribution.scheduler`); it must never be awaited on the request path.
+Only direct callers without a snapshot reconstruct retrieval. Historical
+reconstruction can differ when history or the underlying corpus changes.
 """
 
 from __future__ import annotations
@@ -17,8 +11,8 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
-from app.memory.pipeline import MemoryPipeline
 from app.models.attribution import AttributionRetrieval, AttributionRun
+from app.rag.retrieval.context import ContextRetriever, RetrievalResult
 
 logger = get_logger(__name__)
 
@@ -36,24 +30,24 @@ class AttributionCaptureService:
         query: str,
         answer: str,
         user_id: uuid.UUID | None,
-        workspace_ids: list[uuid.UUID] | None = None,
         agent_name: str | None = None,
         model_used: str | None = None,
         chunk_top_k: int = 5,
+        retrieval: RetrievalResult | None = None,
     ) -> AttributionRun:
-        """Reconstruct retrieval and store the run + per-chunk feature snapshot.
+        """Store the run + per-chunk feature snapshot.
 
         Flushes but does not commit — the caller owns the transaction (the
         background scheduler commits its own session; tests assert on the shared
         session directly).
         """
-        pipeline = MemoryPipeline(self.db)
-        retrieval = await pipeline.retrieve_and_fuse(
-            query=query,
-            user_id=user_id,
-            chunk_top_k=chunk_top_k,
-            workspace_ids=workspace_ids,
-        )
+        reconstructed = retrieval is None
+        if retrieval is None:
+            retrieval = await ContextRetriever(self.db).retrieve(
+                query=query,
+                user_id=user_id,
+                chunk_top_k=chunk_top_k,
+            )
 
         run = AttributionRun(
             message_id=message_id,
@@ -64,9 +58,9 @@ class AttributionCaptureService:
             status="pending",
             run_metadata={
                 "agent_name": agent_name,
+                "reconstructed": reconstructed,
                 "model_used": model_used,
                 "chunk_count": retrieval.chunk_count,
-                "memory_count": retrieval.memory_count,
             },
         )
         self.db.add(run)

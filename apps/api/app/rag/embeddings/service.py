@@ -1,6 +1,6 @@
 """Centralized embedding service with provider replacement and caching.
 
-Two providers sit behind one Protocol:
+The providers share one protocol. MiniLM adds optional offline semantic search.
 
 * :class:`OpenAIEmbeddingProvider` — real semantic embeddings. Requests
   ``dimensions`` explicitly so the vector width matches the ``vector(N)``
@@ -36,6 +36,7 @@ import httpx
 from app.core import cache
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.core.observability import EMBEDDING_LOOKUPS
 
 logger = get_logger(__name__)
 
@@ -207,6 +208,13 @@ def build_embedding_provider() -> EmbeddingProvider:
                 effect="retrieval falls back to non-semantic hash embeddings",
             )
 
+    if choice == "minilm":
+        from app.rag.embeddings.minilm import load_model
+
+        if settings.embedding_dimension != 384:
+            raise EmbeddingError("MiniLM requires EMBEDDING_DIMENSION=384")
+        return load_model(settings.minilm_dir)
+
     if choice == "openai":
         if not settings.openai_api_key:
             raise EmbeddingError("EMBEDDING_PROVIDER=openai but OPENAI_API_KEY is not configured")
@@ -222,18 +230,22 @@ def build_embedding_provider() -> EmbeddingProvider:
             dimension=settings.embedding_dimension,
         )
 
-    raise EmbeddingError(f"Unknown embedding provider '{choice}' (expected auto|openai|local)")
+    raise EmbeddingError(
+        f"Unknown embedding provider '{choice}' (expected auto|openai|local|minilm)"
+    )
 
 
 class EmbeddingService:
-    """Embeds documents, memories, and queries behind one swappable interface."""
+    """Embeds documents and queries behind one swappable interface."""
 
     def __init__(
         self, provider: EmbeddingProvider | None = None, cache_size: int | None = None
     ) -> None:
         settings = get_settings()
         self.provider = provider or build_embedding_provider()
-        self.cache_size = cache_size or settings.embedding_cache_size
+        self.cache_size = max(
+            0, settings.embedding_cache_size if cache_size is None else cache_size
+        )
         self._cache: OrderedDict[str, list[float]] = OrderedDict()
 
     @property
@@ -247,8 +259,8 @@ class EmbeddingService:
     async def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return await self._embed_cached("document", texts)
 
-    async def embed_memories(self, texts: list[str]) -> list[list[float]]:
-        return await self._embed_cached("memory", texts)
+    async def embed_queries(self, texts: list[str]) -> list[list[float]]:
+        return await self._embed_cached("query", texts)
 
     async def embed_query(self, text: str) -> list[float]:
         return (await self._embed_cached("query", [text]))[0]
@@ -275,24 +287,36 @@ class EmbeddingService:
                 missing_keys.append(key)
                 missing_texts.append(text)
 
+        EMBEDDING_LOOKUPS.labels(purpose, "memory").inc(len(texts) - len(missing_keys))
+        resolved: dict[str, list[float]] = {}
         if missing_texts:
             # L2: one round trip for the whole batch. Returns {} when the cache
             # is disabled or unreachable, degrading to the previous behaviour.
-            shared = await cache.get_many(_CACHE_NAMESPACE, missing_keys)
+            unique = dict(zip(missing_keys, missing_texts, strict=True))
+            shared = await cache.get_many(_CACHE_NAMESPACE, list(unique))
+            EMBEDDING_LOOKUPS.labels(purpose, "duplicate").inc(len(missing_keys) - len(unique))
 
             still_missing_keys: list[str] = []
             still_missing_texts: list[str] = []
-            for key, text in zip(missing_keys, missing_texts, strict=True):
+            for key, text in unique.items():
                 hit = shared.get(key)
-                if isinstance(hit, list):
+                if (
+                    isinstance(hit, list)
+                    and len(hit) == self.dimension
+                    and all(type(v) in (float, int) and -1e30 < v < 1e30 for v in hit)
+                ):
+                    resolved[key] = hit
                     self._remember(key, hit)
                 else:
                     still_missing_keys.append(key)
                     still_missing_texts.append(text)
 
+            EMBEDDING_LOOKUPS.labels(purpose, "redis").inc(len(resolved))
+            EMBEDDING_LOOKUPS.labels(purpose, "provider").inc(len(still_missing_texts))
             if still_missing_texts:
                 generated = await self.provider.embed(still_missing_texts)
                 fresh = dict(zip(still_missing_keys, generated, strict=True))
+                resolved.update(fresh)
                 for key, vector in fresh.items():
                     self._remember(key, vector)
                 await cache.set_many(
@@ -304,7 +328,7 @@ class EmbeddingService:
         output: list[list[float]] = []
         missing_iter = iter(missing_keys)
         for item in results:
-            output.append(item if item is not None else self._cache[next(missing_iter)])
+            output.append(item if item is not None else resolved[next(missing_iter)])
         return output
 
     def _remember(self, key: str, vector: list[float]) -> None:
@@ -316,4 +340,4 @@ class EmbeddingService:
 
     def _cache_key(self, purpose: str, text: str) -> str:
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        return f"{self.provider.model}:{purpose}:{digest}"
+        return f"{self.provider.model}:{self.dimension}:{purpose}:{digest}"

@@ -9,7 +9,12 @@ cd "$ROOT"
 say() { printf "\n\033[1;34m▶ %s\033[0m\n" "$1"; }
 
 say "Copying .env.example -> .env (if missing)"
-[ -f .env ] || cp .env.example .env
+if [ ! -f .env ]; then
+  cp .env.example .env
+  # Replace the published example secret with a random one for this checkout.
+  secret="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
+  sed -i.bak "s|^JWT_SECRET=.*|JWT_SECRET=${secret}|" .env && rm -f .env.bak
+fi
 
 # ---------- Backend ----------
 say "Setting up backend (apps/api)"
@@ -20,7 +25,7 @@ fi
 # shellcheck disable=SC1091
 source .venv/bin/activate
 pip install --upgrade pip -q
-pip install -e ".[dev]" -q
+pip install -c requirements.lock.txt -e ".[dev]" -q
 say "Running backend tests"
 pytest -q
 

@@ -17,14 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from app.models.rag import Chunk, Document, Embedding, Memory
+from app.models.rag import Chunk, Document, Embedding
 from app.rag.embeddings.service import EmbeddingService
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.reindex_embeddings import (
     _count_stale,
     _reindex_chunks,
-    _reindex_memories,
 )
 
 NEW_MODEL = "text-embedding-3-small"
@@ -79,26 +78,9 @@ async def _make_chunk(db, *, model: str) -> Embedding:
 async def test_counts_only_stale_rows(db_session):
     await _make_chunk(db_session, model=OLD_MODEL)
     await _make_chunk(db_session, model=NEW_MODEL)
-    db_session.add(
-        Memory(content="user prefers dark mode", embedding_model=OLD_MODEL, embedding=[0.1] * 4)
-    )
-    db_session.add(
-        Memory(content="user is based in Berlin", embedding_model=NEW_MODEL, embedding=[0.1] * 4)
-    )
     await db_session.commit()
 
-    chunks, memories = await _count_stale(db_session, NEW_MODEL)
-    assert chunks == 1
-    assert memories == 1
-
-
-@pytest.mark.asyncio
-async def test_memory_without_vector_counts_as_stale(db_session):
-    db_session.add(Memory(content="never embedded", embedding_model=None, embedding=None))
-    await db_session.commit()
-
-    _, memories = await _count_stale(db_session, NEW_MODEL)
-    assert memories == 1
+    assert await _count_stale(db_session, NEW_MODEL) == 1
 
 
 @pytest.mark.asyncio
@@ -125,23 +107,6 @@ async def test_leaves_current_chunk_untouched(db_session):
     assert progress.rewritten == 0
     await db_session.refresh(fresh)
     assert fresh.embedding == [0.1, 0.2, 0.3, 0.4]
-
-
-@pytest.mark.asyncio
-async def test_rewrites_stale_memory(db_session):
-    memory = Memory(
-        content="user prefers dark mode", embedding_model=OLD_MODEL, embedding=[0.1] * 4
-    )
-    db_session.add(memory)
-    await db_session.commit()
-
-    progress = await _reindex_memories(db_session, _service(), batch_size=128, reindex_all=False)
-
-    assert progress.rewritten == 1
-    await db_session.refresh(memory)
-    assert memory.embedding == REWRITTEN
-    assert memory.embedding_model == NEW_MODEL
-    assert memory.embedding_dimension == 4
 
 
 @pytest.mark.asyncio

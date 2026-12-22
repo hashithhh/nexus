@@ -60,12 +60,19 @@ def create_access_token(
     )
 
 
-def create_refresh_token(subject: str) -> str:
+def create_refresh_token(subject: str, *, family: str | None = None) -> str:
+    """A refresh token in session ``family``; a new family when none is given (login).
+
+    The family id passes from each refresh token to the one rotated from it,
+    so reuse of any one of them can revoke the whole session (see
+    `app.core.token_revocation`).
+    """
     settings = get_settings()
     return _create_token(
         subject=subject,
         token_type="refresh",
         expires_delta=timedelta(days=settings.refresh_token_expire_days),
+        extra={"fam": family or uuid.uuid4().hex},
     )
 
 

@@ -1,0 +1,17 @@
+# Additional pins for the optional CPU semantic image. Install with requirements.lock.txt.
+filelock==4.7.0
+flatbuffers==26.12.11
+fsspec==2026.9.0
+hf-xet==1.8.2
+huggingface-hub==1.21.0
+markdown-it-py==4.4.0
+mdurl==0.1.2
+numpy==2.5.5
+onnxruntime==1.32.0
+pygments==2.21.0
+rich==15.0.0
+shellingham==1.5.4
+tokenizers==0.22.2
+tqdm==4.70.2
+typer==0.25.1
+uvloop==0.24.0

@@ -2,14 +2,16 @@ name: Frontend CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, swe-flagship, slim-nexus]
     paths:
       - "apps/web/**"
+      - "apps/api/openapi.json"
       - ".github/workflows/frontend.yml"
   pull_request:
     branches: [main, develop]
     paths:
       - "apps/web/**"
+      - "apps/api/openapi.json"
 
 defaults:
   run:
@@ -31,6 +33,17 @@ jobs:
 
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
+
+      # api-schema.gen.ts must be exactly what the committed API contract
+      # generates (ADR-0007). The backend suite checks the other half: that
+      # apps/api/openapi.json matches the running app.
+      - name: API types match the API contract
+        run: |
+          npm run gen:api
+          git diff --exit-code -- src/lib/api-schema.gen.ts || {
+            echo "::error::src/lib/api-schema.gen.ts is stale. Run 'npm run gen:api' in apps/web and commit it."
+            exit 1
+          }
 
       - name: Lint
         run: npm run lint
@@ -85,6 +98,11 @@ jobs:
       - name: Install browser system dependencies
         if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
+
+      - name: Build production application for browser checks
+        run: npm run build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:8000
 
       - name: Run e2e
         run: npm run test:e2e

@@ -24,33 +24,6 @@ const TOKENS = {
   user: USER,
 };
 
-const MEMORIES = [
-  {
-    id: "m-1",
-    owner_id: "u-1",
-    memory_type: "fact",
-    content: "The user is researching multi-agent memory systems.",
-    memory_metadata: { importance: 0.9, tags: ["research"] },
-    embedding_model: "text-embedding-3-small",
-    embedding_dimension: 1536,
-    last_accessed_at: null,
-    created_at: "2026-07-01T10:00:00Z",
-    updated_at: "2026-07-01T10:00:00Z",
-  },
-  {
-    id: "m-2",
-    owner_id: "u-1",
-    memory_type: "preference",
-    content: "Prefers concise answers with citations.",
-    memory_metadata: { importance: 0.7 },
-    embedding_model: "text-embedding-3-small",
-    embedding_dimension: 1536,
-    last_accessed_at: null,
-    created_at: "2026-07-02T10:00:00Z",
-    updated_at: "2026-07-02T10:00:00Z",
-  },
-];
-
 const DOCUMENT = {
   id: "d-1",
   filename: "memory-survey.pdf",
@@ -76,28 +49,47 @@ const DOCUMENT = {
 /** Server turn id — addresses the attribution measured for this answer. */
 const MESSAGE_ID = "11111111-1111-4111-8111-111111111111";
 
-/**
- * SSE body exercising the full v2 event protocol. Every frame carries
- * `message_id` at the envelope's top level, as the real protocol does — the
- * client reads it from there, not from the payload.
- */
-const STREAM_BODY = [
-  'event: meta\ndata: {"agent_name":"ResearchAgent","model_used":"gpt-4o"}',
-  'event: thinking\ndata: {"text":"Comparing retrieval strategies."}',
-  'event: tool_call\ndata: {"id":"t1","tool":"vector_search","input":{"query":"memory systems"}}',
-  'event: tool_result\ndata: {"id":"t1","output":{"hits":3},"duration_ms":420}',
-  'event: source\ndata: {"source":{"index":1,"kind":"document","document_id":"d-1","chunk_id":"c-1","filename":"memory-survey.pdf","text":"Agents share one memory substrate.","score":0.87}}',
-  'event: delta\ndata: {"text":"Multi-agent memory works best "}',
-  'event: delta\ndata: {"text":"with a shared substrate [1]."}',
-  'event: done\ndata: {"usage":{"total_tokens":128}}',
-  "",
-]
-  .map((frame) =>
-    frame.startsWith("event:")
-      ? frame.replace(/^data: \{/m, `data: {"message_id":"${MESSAGE_ID}",`)
-      : frame,
-  )
-  .join("\n\n");
+// Match agents.py's envelope, json.dumps separators and 48-character deltas.
+function streamBody({ query, session_id, model }: {
+  query: string;
+  session_id?: string;
+  model?: string;
+}) {
+  function frame(type: string, payload: object) {
+    const body = JSON.stringify({
+      type,
+      timestamp: new Date().toISOString().replace("Z", "000+00:00"),
+      session_id: session_id ?? null,
+      message_id: MESSAGE_ID,
+      payload,
+    }, null, 1)
+      .replace(/,\n */g, ", ")
+      .replace(/\n */g, "")
+      .replace(/[^\x20-\x7e]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    return `event: ${type}\ndata: ${body}\n\n`;
+  }
+
+  const agent_name = "ResearchAgent";
+  const retrieval = { id: "retrieval", tool: "hybrid_retrieval" };
+  const token_count = 128;
+  return [
+    frame("agent_start", { agent_name, model_used: model ?? "gpt-4o" }),
+    frame("tool_call", {
+      ...retrieval, agent_name, input: { query: Array.from(query).slice(0, 200).join("") },
+    }),
+    frame("tool_result", { ...retrieval, duration_ms: 420, output: { chunks: 1 } }),
+    frame("citation", {
+      source: {
+        index: 1, kind: "document", chunk_id: "c-1", document_id: "d-1",
+        filename: "memory-survey.pdf", text: "Agents share one memory substrate.", score: 0.87,
+      },
+    }),
+    frame("telemetry", { agent_name, duration_ms: 800, token_count }),
+    frame("agent_finish", { agent_name, duration_ms: 1230, token_count }),
+    ...ANSWER_TEXT.match(/.{1,48}/g)!.map((text) => frame("delta", { text })),
+    frame("done", { usage: { total_tokens: token_count } }),
+  ].join("");
+}
 
 /**
  * Attribution for the streamed answer. The two claims are deliberately split:
@@ -108,7 +100,7 @@ const ANSWER_TEXT = "Multi-agent memory works best with a shared substrate [1]."
 const ATTRIBUTION = {
   run_id: "22222222-2222-4222-8222-222222222222",
   message_id: MESSAGE_ID,
-  status: "complete",
+  status: "completed",
   route: "documents",
   query: "How does multi-agent memory work?",
   answer: ANSWER_TEXT,
@@ -149,38 +141,6 @@ const ATTRIBUTION = {
   unsupported_claim_count: 1,
 };
 
-interface MockWorkspace {
-  id: string;
-  name: string;
-  description: string | null;
-  owner_id: string;
-  created_at: string;
-  updated_at: string;
-  my_role: "owner" | "admin" | "member" | "viewer";
-  member_count: number;
-}
-
-interface MockMember {
-  user_id: string;
-  email: string;
-  full_name: string | null;
-  role: "owner" | "admin" | "member" | "viewer";
-  joined_at: string;
-}
-
-/** Per-test in-memory workspace state so collaboration flows are stateful. */
-function createWorkspaceState() {
-  const workspaces: MockWorkspace[] = [];
-  const members: Record<string, MockMember[]> = {};
-  const sharedSessions: Record<
-    string,
-    { id: string; title: string; workspace_id: string; pinned: boolean; created_at: string; updated_at: string }[]
-  > = {};
-  const sharedMemories: Record<string, unknown[]> = {};
-  let seq = 0;
-  return { workspaces, members, sharedSessions, sharedMemories, nextId: () => `ws-${++seq}` };
-}
-
 interface MockSession {
   id: string;
   title: string;
@@ -191,7 +151,6 @@ interface MockSession {
 }
 
 export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
-  const state = createWorkspaceState();
   /** Server-side conversation store, per test run. */
   const sessions = new Map<string, MockSession>();
   // Admin section (Phase 9) only renders for an admin role — most tests run
@@ -199,24 +158,11 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
   const currentUser = opts.asAdmin ? { ...USER, role: "admin" } : USER;
   const currentTokens = { ...TOKENS, user: currentUser };
 
-  // Mock the collaboration WebSocket: on connect, deliver a presence_state
-  // frame so the client shows "connected" without a real server.
-  await page.routeWebSocket(/\/api\/v1\/ws\/workspaces\//, (ws) => {
-    ws.onMessage(() => {
-      /* ignore client typing frames */
-    });
-    ws.send(
-      JSON.stringify({
-        type: "presence_state",
-        payload: {
-          users: [{ id: USER.id, email: USER.email, name: USER.full_name, role: "owner" }],
-        },
-        user: null,
-        timestamp: new Date().toISOString(),
-      }),
-    );
-  });
-
+  const jobs = [
+    {id:"j-1",kind:"ingest",state:"dead",attempts:4,created_at:new Date().toISOString()},
+    {id:"j-2",kind:"attribution",state:"completed",attempts:1,created_at:new Date(Date.now()-300000).toISOString()},
+    {id:"j-3",kind:"ingest",state:"completed",attempts:1,created_at:new Date(Date.now()-500000).toISOString()},
+  ];
   await page.route("**/api/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -226,115 +172,28 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
       route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
     const now = new Date().toISOString();
 
-    // ---- Workspaces (stateful) -------------------------------------------
-    if (path === "/workspaces" && method === "POST") {
-      const body = route.request().postDataJSON() as { name: string; description?: string };
-      const ws: MockWorkspace = {
-        id: state.nextId(),
-        name: body.name,
-        description: body.description ?? null,
-        owner_id: USER.id,
-        created_at: now,
-        updated_at: now,
-        my_role: "owner",
-        member_count: 1,
-      };
-      state.workspaces.push(ws);
-      state.members[ws.id] = [
-        { user_id: USER.id, email: USER.email, full_name: USER.full_name, role: "owner", joined_at: now },
-      ];
-      state.sharedSessions[ws.id] = [];
-      state.sharedMemories[ws.id] = [];
-      return json(201, ws);
+    if (path === "/agents/activity") return json(200, {
+      turns:12, completed:11, failed:1, calls:16, tokens:6480,
+      mean_ms:2350,
+    });
+    if (path.startsWith("/jobs/") && path.endsWith("/events")) {
+      return json(200, { truncated:false, events:[
+        {event:"claimed",attempt:1,state:"running",occurred_at:"2026-12-01T08:00:00Z",error_code:null},
+        {event:"reclaimed",attempt:2,state:"running",occurred_at:"2026-12-01T08:00:05Z",error_code:null},
+        {event:"dead",attempt:4,state:"dead",occurred_at:"2026-12-01T08:00:20Z",error_code:"TimeoutError"},
+      ] });
     }
-    if (path === "/workspaces" && method === "GET") {
-      return json(200, state.workspaces);
+    if (path === "/jobs") return json(200, jobs);
+    if (path === "/jobs/ingest" && method === "POST") {
+      if (!request.headers()["idempotency-key"] || !request.headers()["content-type"].startsWith("multipart/form-data")) return json(422,{});
+      jobs.unshift({id:"j-"+(jobs.length+1),kind:"ingest",state:"queued",attempts:0,created_at:now});
+      return json(202,jobs[0]);
     }
-    const wsIdMatch = path.match(/^\/workspaces\/([^/]+)$/);
-    if (wsIdMatch && method === "PATCH") {
-      const ws = state.workspaces.find((w) => w.id === wsIdMatch[1]);
-      if (!ws) return json(404, { error: { code: "not_found", message: path } });
-      const body = route.request().postDataJSON() as { name?: string };
-      if (body.name) ws.name = body.name;
-      return json(200, ws);
-    }
-    if (wsIdMatch && method === "DELETE") {
-      const idx = state.workspaces.findIndex((w) => w.id === wsIdMatch[1]);
-      if (idx >= 0) state.workspaces.splice(idx, 1);
-      return json(200, { message: "Workspace deleted" });
-    }
-    const membersMatch = path.match(/^\/workspaces\/([^/]+)\/members$/);
-    if (membersMatch && method === "GET") {
-      return json(200, state.members[membersMatch[1]] ?? []);
-    }
-    if (membersMatch && method === "POST") {
-      const body = route.request().postDataJSON() as { email: string; role: MockMember["role"] };
-      const member: MockMember = {
-        user_id: `member-${body.email}`,
-        email: body.email,
-        full_name: body.email.split("@")[0],
-        role: body.role,
-        joined_at: now,
-      };
-      state.members[membersMatch[1]].push(member);
-      const ws = state.workspaces.find((w) => w.id === membersMatch[1]);
-      if (ws) ws.member_count = state.members[membersMatch[1]].length;
-      return json(201, member);
-    }
-    const memberMatch = path.match(/^\/workspaces\/([^/]+)\/members\/([^/]+)$/);
-    if (memberMatch && method === "PATCH") {
-      const body = route.request().postDataJSON() as { role: MockMember["role"] };
-      const list = state.members[memberMatch[1]] ?? [];
-      const m = list.find((x) => x.user_id === memberMatch[2]);
-      if (m) m.role = body.role;
-      return json(200, m ?? {});
-    }
-    if (memberMatch && method === "DELETE") {
-      const list = state.members[memberMatch[1]] ?? [];
-      const idx = list.findIndex((x) => x.user_id === memberMatch[2]);
-      if (idx >= 0) list.splice(idx, 1);
-      return json(200, { message: "Member removed" });
-    }
-    const wsSessionsMatch = path.match(/^\/workspaces\/([^/]+)\/sessions$/);
-    if (wsSessionsMatch && method === "GET") {
-      const items = state.sharedSessions[wsSessionsMatch[1]] ?? [];
-      return json(200, { items, total: items.length, limit: 100, offset: 0 });
-    }
-    const wsMemoriesMatch = path.match(/^\/workspaces\/([^/]+)\/memories$/);
-    if (wsMemoriesMatch && method === "GET") {
-      const items = state.sharedMemories[wsMemoriesMatch[1]] ?? [];
-      return json(200, { items, total: items.length, limit: 50, offset: 0 });
-    }
-
-    // Sharing a session into a workspace.
-    const sessionShareMatch = path.match(/^\/sessions\/([^/]+)$/);
-    if (sessionShareMatch && method === "PATCH") {
-      const body = route.request().postDataJSON() as { workspace_id?: string | null };
-      if (body.workspace_id) {
-        state.sharedSessions[body.workspace_id]?.push({
-          id: sessionShareMatch[1],
-          title: "Shared conversation",
-          workspace_id: body.workspace_id,
-          pinned: false,
-          created_at: now,
-          updated_at: now,
-        });
-      }
-      return json(200, {
-        id: sessionShareMatch[1],
-        title: "Shared conversation",
-        pinned: false,
-        workspace_id: body.workspace_id ?? null,
-        created_at: now,
-        updated_at: now,
-      });
-    }
-    const sharedMemoryMatch = path.match(/^\/memories\/([^/]+)$/);
-    if (sharedMemoryMatch && method === "PATCH") {
-      const body = route.request().postDataJSON() as { workspace_id?: string | null };
-      const mem = { ...MEMORIES[0], id: sharedMemoryMatch[1], workspace_id: body.workspace_id ?? null };
-      if (body.workspace_id) state.sharedMemories[body.workspace_id]?.push(mem);
-      return json(200, mem);
+    if (path.startsWith("/jobs/") && method==="POST") {
+      const job=jobs.find(j=>j.id===path.split("/")[2]);
+      if (!job) return json(404,{});
+      job.state=path.endsWith("/retry")?"queued":"cancelled";
+      return json(200,job);
     }
 
     if (path === "/auth/login" && method === "POST") {
@@ -384,15 +243,6 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
             ],
           },
         ],
-        memories: [
-          {
-            id: "mem-export-1",
-            memory_type: "fact",
-            content: "User prefers dark mode.",
-            memory_metadata: {},
-            created_at: now,
-          },
-        ],
         documents: [],
       });
     }
@@ -403,10 +253,8 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
         deleted: {
           chat_messages: 3,
           chat_sessions: 1,
-          memories: 2,
           documents: 1,
           document_chunks: 4,
-          workspace_memberships: 0,
         },
       });
     }
@@ -415,21 +263,8 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
       return route.fulfill({
         status: 200,
         contentType: "text/event-stream",
-        body: STREAM_BODY,
+        body: streamBody(request.postDataJSON()),
       });
-    }
-
-    if (path === "/memories" && method === "GET") {
-      return json(200, { items: MEMORIES, total: MEMORIES.length, limit: 200, offset: 0 });
-    }
-    if (path === "/memories/search") {
-      return json(200, {
-        query: "x",
-        results: [{ memory: MEMORIES[0], score: 0.91 }],
-      });
-    }
-    if (path.startsWith("/memories/") && method === "DELETE") {
-      return json(200, { message: "deleted" });
     }
 
     if (path === "/documents/upload") {
@@ -497,6 +332,12 @@ export async function mockApi(page: Page, opts: { asAdmin?: boolean } = {}) {
 
     if (path === "/documents" && method === "GET") {
       return json(200, { items: [DOCUMENT] });
+    }
+
+    if (method === "GET" && /^\/attribution\/[^/]+\/status$/.test(path)) {
+      return json(200, {
+        status: path === `/attribution/${MESSAGE_ID}/status` ? "completed" : "none",
+      });
     }
 
     if (path === `/attribution/${MESSAGE_ID}` && method === "GET") {

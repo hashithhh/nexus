@@ -1,7 +1,7 @@
 # Nexus Streaming Protocol (SSE v2)
 
 `POST /api/v1/agents/query/stream` returns a `text/event-stream`. Every
-event is emitted live as the multi-agent pipeline reaches each stage.
+event is emitted live as the pipeline reaches each stage.
 
 ## Envelope
 
@@ -41,13 +41,13 @@ Emitted in chronological order for a full run:
 
 | `type` | When | Payload |
 |---|---|---|
-| `reasoning` | Router picks an agent | `{ text }` — routing signals + choice |
-| `agent_start` | Chosen agent begins | `{ agent_name, model_used }` |
-| `tool_call` | A tool starts (retrieval, memory write) | `{ id, tool, agent_name, input }` |
+| `reasoning` | Not emitted by the current pipeline; clients still accept it | `{ text }` |
+| `agent_start` | The research agent begins | `{ agent_name, model_used }` |
+| `tool_call` | A tool starts (retrieval) | `{ id, tool, agent_name, input }` |
 | `tool_result` | A tool finishes | `{ id, tool, output, duration_ms }` |
 | `citation` | A document chunk grounds the answer | `{ source: { index, kind, document_id, chunk_id, filename, text, score } }` |
-| `context_update` | Memories recalled | `{ message }` |
-| `source` | A recalled memory | `{ source: { kind: "memory", text, score } }` |
+| `context_update` | Not emitted since memory was removed; clients still accept it | `{ message }` |
+| `source` | Not emitted since memory was removed; clients still accept it | `{ source: { kind, text, score } }` |
 | `telemetry` | LLM completion done | `{ agent_name, duration_ms, token_count }` |
 | `moderation` | Content-safety check ran (Phase 9) | `{ action: "flagged"\|"blocked", categories }` — `blocked` is followed by `error` instead of `delta`/`done` |
 | `agent_finish` | Agent run complete | `{ agent_name, duration_ms, token_count }` |
@@ -81,3 +81,7 @@ live via an async queue while the agent works. Response text is chunked
 into `delta` events once the LLM completion returns (the provider call is
 a single completion, not a token stream). Cancellation: the client aborts
 the `fetch`; the server cancels the pipeline task on disconnect.
+
+## Recovery of completed answers
+
+Set STREAM_REPLAY_SECONDS to 1–300 with Redis caching enabled to retain up to 131,072 characters of a completed answer per message. Default zero disables this. Client recovery starts only after a complete delta and attempts one authenticated GET to `/api/v1/agents/query/stream/{message_id}?after=N`. N counts complete delta frames already delivered, independent of Unicode length. The result contains remaining deltas and done. A different account, missing entry, expired entry or out-of-range cursor returns 404. Recovery never repeats the original POST. Disconnects before completion can still cancel the pipeline.

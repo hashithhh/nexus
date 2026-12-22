@@ -29,7 +29,7 @@ test.describe("admin user", () => {
 
     expect(download.suggestedFilename()).toBe("nexus-export-target-user-1.json");
     await expect(
-      page.getByText("1 sessions · 1 memories · 0 documents", { exact: false }),
+      page.getByText("1 sessions · 0 documents", { exact: false }),
     ).toBeVisible();
   });
 

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
@@ -112,6 +113,7 @@ export default function KnowledgePage() {
       </header>
 
       <UploadZone onUploaded={onUploaded} />
+      <Link href="/activity" className="inline-flex text-sm text-primary hover:underline">Queue a background upload or check progress →</Link>
 
       <section className="mt-6" aria-label="Search the knowledge base">
         <form

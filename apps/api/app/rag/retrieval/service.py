@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
@@ -14,11 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.config import get_settings
-from app.core.exceptions import NotFoundError
+from app.core.exceptions import NotFoundError, ValidationError
 from app.models.rag import Chunk, Document, Embedding
 from app.rag.chunking.recursive import RecursiveTextChunker
 from app.rag.embeddings.service import EmbeddingService
-from app.rag.ingestion.extractors import DocumentTextExtractor
+from app.rag.ingestion.extractors import DocumentTextExtractor, ExtractedDocument
 from app.rag.vector_backend import (
     LodestoneClient,
     default_client,
@@ -35,7 +36,7 @@ class SearchResult:
     filename: str
     text: str
     score: float
-    metadata: dict
+    metadata: dict[str, Any]
 
 
 class RetrievalService:
@@ -67,11 +68,33 @@ class RetrievalService:
         content: bytes,
         content_type: str,
         owner_id: uuid.UUID | None = None,
-        metadata: dict | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> Document:
-        extracted = self.extractor.extract(filename, content, content_type)
-        combined_metadata = {**extracted.metadata, **(metadata or {})}
-        checksum = hashlib.sha256(content).hexdigest()
+        extracted = await asyncio.to_thread(self.extractor.extract, filename, content, content_type)
+        if not extracted.text:
+            raise ValidationError(
+                "No readable text found. For scans, upload a PDF with a text layer."
+            )
+        return await self.ingest_extracted(
+            filename=filename,
+            content_type=content_type,
+            extracted=extracted,
+            owner_id=owner_id,
+            checksum=hashlib.sha256(content).hexdigest(),
+            metadata={**(metadata or {}), "size": len(content)},
+        )
+
+    async def ingest_extracted(
+        self,
+        *,
+        filename: str,
+        content_type: str,
+        extracted: ExtractedDocument,
+        owner_id: uuid.UUID | None,
+        checksum: str,
+        metadata: dict[str, Any],
+    ) -> Document:
+        combined_metadata = {**metadata, **extracted.metadata}
         document = Document(
             owner_id=owner_id,
             filename=filename,
@@ -92,12 +115,11 @@ class RetrievalService:
             )
             for chunk in chunks
         ]
-        self.db.add(document)
-        await self.db.flush()
-
         vectors = await self.embedding_service.embed_documents(
             [chunk.text for chunk in document.chunks]
         )
+        self.db.add(document)
+        await self.db.flush()
         if self.db.bind and self.db.bind.dialect.name == "postgresql":
             await self._insert_pgvector_embeddings(document.chunks, vectors)
         else:
@@ -143,28 +165,37 @@ class RetrievalService:
                 },
             )
 
-    async def get_document(self, document_id: uuid.UUID) -> Document:
+    async def get_document(self, document_id: uuid.UUID, *, owner_id: uuid.UUID) -> Document:
         result = await self.db.execute(
             select(Document)
             .options(selectinload(Document.chunks))
-            .where(Document.id == document_id)
+            .where(Document.id == document_id, Document.owner_id == owner_id)
         )
         document = result.scalar_one_or_none()
         if document is None:
             raise NotFoundError("Document not found", document_id=str(document_id))
         return document
 
-    async def delete_document(self, document_id: uuid.UUID) -> None:
+    async def delete_document(self, document_id: uuid.UUID, *, owner_id: uuid.UUID) -> None:
         keys: list[int] = []
         if self.lodestone is not None:
             rows = await self.db.execute(
                 select(Embedding.vector_key)
                 .join(Chunk, Chunk.id == Embedding.chunk_id)
-                .where(Chunk.document_id == document_id, Embedding.vector_key.is_not(None))
+                .join(Document, Document.id == Chunk.document_id)
+                .where(
+                    Chunk.document_id == document_id,
+                    Document.owner_id == owner_id,
+                    Embedding.vector_key.is_not(None),
+                )
             )
             keys = [key for (key,) in rows.all() if key is not None]
-        result = await self.db.execute(delete(Document).where(Document.id == document_id))
-        if result.rowcount == 0:
+        result = await self.db.execute(
+            delete(Document)
+            .where(Document.id == document_id, Document.owner_id == owner_id)
+            .returning(Document.id)
+        )
+        if result.scalar_one_or_none() is None:
             raise NotFoundError("Document not found", document_id=str(document_id))
         # If the caller's transaction later rolls back, these chunks are gone
         # from Lodestone but still in Postgres: unsearchable until
@@ -179,77 +210,95 @@ class RetrievalService:
         *,
         query: str,
         limit: int = 5,
-        metadata_filter: dict | None = None,
-        owner_id: uuid.UUID | None = None,
+        metadata_filter: dict[str, Any] | None = None,
+        owner_id: uuid.UUID,
     ) -> list[SearchResult]:
-        """Semantic search over ingested chunks, scoped to ``owner_id`` when given.
+        """Semantic search over the chunks of ``owner_id``'s documents.
 
-        Without the scope this searched every user's documents: the endpoint
-        authenticated the caller and then ignored who they were.
+        The owner is required: an earlier optional scope let the endpoint
+        authenticate the caller and then search every user's documents.
+
+        ``metadata_filter`` matches every backend the same way: document
+        metadata merged with chunk metadata (chunk wins on a shared key), then
+        each filter key must equal its value.
         """
         query_vector = await self.embedding_service.embed_query(query)
-        if self.lodestone is not None:
-            return await self._search_lodestone(
-                query_vector, limit, metadata_filter, owner_id=owner_id
-            )
-        if self.db.bind and self.db.bind.dialect.name == "postgresql":
-            return await self._search_postgres(
-                query_vector, limit, metadata_filter, owner_id=owner_id
-            )
-        return await self._search_python(query_vector, limit, metadata_filter, owner_id=owner_id)
+        return await self._search(query_vector, limit, metadata_filter, owner_id=owner_id)
 
     async def get_similar_chunks(
         self,
         *,
         chunk_id: uuid.UUID,
+        owner_id: uuid.UUID,
         limit: int = 5,
-        metadata_filter: dict | None = None,
+        metadata_filter: dict[str, Any] | None = None,
     ) -> list[SearchResult]:
-        result = await self.db.execute(select(Embedding).where(Embedding.chunk_id == chunk_id))
+        """Chunks of ``owner_id``'s documents nearest to one of their own chunks.
+
+        A chunk the owner does not have reads as missing, so ids from other
+        accounts are neither searchable nor distinguishable from absent ones.
+        """
+        result = await self.db.execute(
+            select(Embedding)
+            .join(Chunk, Chunk.id == Embedding.chunk_id)
+            .join(Document, Document.id == Chunk.document_id)
+            .where(Embedding.chunk_id == chunk_id, Document.owner_id == owner_id)
+        )
         embedding = result.scalar_one_or_none()
         if embedding is None:
             raise NotFoundError("Chunk embedding not found", chunk_id=str(chunk_id))
-        return await self._search_python_or_postgres(
-            embedding.embedding, limit, metadata_filter, exclude=chunk_id
+        return await self._search(
+            embedding.embedding, limit, metadata_filter, owner_id=owner_id, exclude=chunk_id
         )
 
-    async def _search_python_or_postgres(
+    async def _search(
         self,
         query_vector: list[float],
         limit: int,
-        metadata_filter: dict | None,
+        metadata_filter: dict[str, Any] | None,
+        *,
+        owner_id: uuid.UUID,
         exclude: uuid.UUID | None = None,
     ) -> list[SearchResult]:
         if self.lodestone is not None:
-            return await self._search_lodestone(query_vector, limit, metadata_filter, exclude)
+            return await self._search_lodestone(
+                query_vector, limit, metadata_filter, exclude, owner_id=owner_id
+            )
         if self.db.bind and self.db.bind.dialect.name == "postgresql":
-            return await self._search_postgres(query_vector, limit, metadata_filter, exclude)
-        return await self._search_python(query_vector, limit, metadata_filter, exclude)
+            return await self._search_postgres(
+                query_vector, limit, metadata_filter, exclude, owner_id=owner_id
+            )
+        return await self._search_python(
+            query_vector, limit, metadata_filter, exclude, owner_id=owner_id
+        )
 
     async def _search_postgres(
         self,
         query_vector: list[float],
         limit: int,
-        metadata_filter: dict | None,
+        metadata_filter: dict[str, Any] | None,
         exclude: uuid.UUID | None = None,
-        owner_id: uuid.UUID | None = None,
+        *,
+        owner_id: uuid.UUID,
     ) -> list[SearchResult]:
-        where = [
-            "(CAST(:metadata_filter AS jsonb) IS NULL "
-            "OR d.doc_metadata @> CAST(:metadata_filter AS jsonb) "
-            "OR c.chunk_metadata @> CAST(:metadata_filter AS jsonb))"
-        ]
+        where = ["d.owner_id = :owner_id"]
         params: dict[str, Any] = {
             "query_vector": str(query_vector),
             "limit": limit,
-            "metadata_filter": json.dumps(metadata_filter) if metadata_filter else None,
-            "exclude_chunk_id": exclude,
+            "owner_id": owner_id,
         }
         if exclude is not None:
             where.append("c.id != :exclude_chunk_id")
-        if owner_id is not None:
-            where.append("d.owner_id = :owner_id")
-            params["owner_id"] = owner_id
+            params["exclude_chunk_id"] = exclude
+        # Same semantics as _matches_metadata: merge, then equality per key.
+        # A missing key compares as JSON null, as dict.get() returns None.
+        for i, (key, value) in enumerate((metadata_filter or {}).items()):
+            where.append(
+                f"COALESCE((d.doc_metadata || c.chunk_metadata) -> :mk{i}, 'null'::jsonb) "
+                f"= CAST(:mv{i} AS jsonb)"
+            )
+            params[f"mk{i}"] = key
+            params[f"mv{i}"] = json.dumps(value)
         sql = text(
             f"""
             SELECT
@@ -284,17 +333,17 @@ class RetrievalService:
         self,
         query_vector: list[float],
         limit: int,
-        metadata_filter: dict | None,
+        metadata_filter: dict[str, Any] | None,
         exclude: uuid.UUID | None = None,
-        owner_id: uuid.UUID | None = None,
+        *,
+        owner_id: uuid.UUID,
     ) -> list[SearchResult]:
         stmt = (
             select(Embedding, Chunk, Document)
             .join(Chunk, Chunk.id == Embedding.chunk_id)
             .join(Document, Document.id == Chunk.document_id)
+            .where(Document.owner_id == owner_id)
         )
-        if owner_id is not None:
-            stmt = stmt.where(Document.owner_id == owner_id)
         result = await self.db.execute(stmt)
         scored: list[SearchResult] = []
         for embedding, chunk, document in result.all():
@@ -321,20 +370,15 @@ class RetrievalService:
         limit: int,
         metadata_filter: dict[str, Any] | None,
         exclude: uuid.UUID | None = None,
-        owner_id: uuid.UUID | None = None,
+        *,
+        owner_id: uuid.UUID,
     ) -> list[SearchResult]:
-        """Same filters as the pgvector path, applied after Lodestone's search.
-
-        Metadata is matched like ``_search_python`` (doc then chunk metadata
-        merged, equality per key). pgvector's ``@>`` also accepts a filter that
-        only the document or only the chunk contains, so for filters naming
-        keys present in both the two can differ.
-        """
+        """Same filters as the pgvector path, applied after Lodestone's search."""
 
         def accept(embedding: Embedding, chunk: Chunk, document: Document) -> bool:
             if exclude is not None and chunk.id == exclude:
                 return False
-            if owner_id is not None and document.owner_id != owner_id:
+            if document.owner_id != owner_id:
                 return False
             if metadata_filter:
                 merged = {**(document.doc_metadata or {}), **(chunk.chunk_metadata or {})}
@@ -357,7 +401,7 @@ class RetrievalService:
             for c in found
         ]
 
-    def _matches_metadata(self, metadata: dict, metadata_filter: dict) -> bool:
+    def _matches_metadata(self, metadata: dict[str, Any], metadata_filter: dict[str, Any]) -> bool:
         return all(metadata.get(key) == value for key, value in metadata_filter.items())
 
     def _cosine(self, left: list[float], right: list[float]) -> float:

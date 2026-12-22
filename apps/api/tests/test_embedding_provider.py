@@ -10,6 +10,7 @@ for them.
 from __future__ import annotations
 
 import json
+import secrets
 
 import httpx
 import pytest
@@ -66,6 +67,8 @@ def test_auto_falls_back_to_local_without_key(monkeypatch):
 def test_auto_fails_loudly_without_key_in_production(monkeypatch):
     """The one env where a silent, wrong-answer fallback is unacceptable."""
     monkeypatch.setenv("ENV", "production")
+    # A deployed ENV refuses published JWT secrets, conftest\'s included.
+    monkeypatch.setenv("JWT_SECRET", secrets.token_urlsafe(48))
     monkeypatch.setenv("EMBEDDING_PROVIDER", "auto")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     reset_settings_cache()
@@ -79,6 +82,8 @@ def test_auto_fails_loudly_without_key_in_production(monkeypatch):
 
 def test_auto_fails_loudly_without_key_in_staging(monkeypatch):
     monkeypatch.setenv("ENV", "staging")
+    # A deployed ENV refuses published JWT secrets, conftest\'s included.
+    monkeypatch.setenv("JWT_SECRET", secrets.token_urlsafe(48))
     monkeypatch.setenv("EMBEDDING_PROVIDER", "auto")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     reset_settings_cache()
@@ -95,6 +100,8 @@ def test_explicit_local_provider_is_still_honoured_in_production(monkeypatch):
     provider existing at all — a deliberate keyword-only deployment must
     still be possible."""
     monkeypatch.setenv("ENV", "production")
+    # A deployed ENV refuses published JWT secrets, conftest\'s included.
+    monkeypatch.setenv("JWT_SECRET", secrets.token_urlsafe(48))
     monkeypatch.setenv("EMBEDDING_PROVIDER", "local")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     reset_settings_cache()
@@ -274,3 +281,10 @@ async def test_empty_batch_makes_no_request():
         raise AssertionError("should not issue a request for an empty batch")
 
     assert await _provider(handler).embed([]) == []
+
+
+async def test_batch_survives_eviction_and_preserves_duplicates():
+    service = EmbeddingService(cache_size=1)
+    texts = ["solar", "wind", "solar", "water"]
+    expected = [await service.embed_query(text) for text in texts]
+    assert await service.embed_queries(texts) == expected

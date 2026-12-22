@@ -1,19 +1,130 @@
 # Roadmap
 
+> Current as of 2026-12-21 · [Architecture](ARCHITECTURE.md) · [Evidence](EVIDENCE.md) · [Operations](OPERATIONS.md)
+>
+> The 2026-12-21 and two 2026-12-19 entries below describe the product as it is now and supersede older entries where they conflict. Older entries are kept as history.
+
 | Phase | Theme | Exit criteria | Status |
 |-------|-------|---------------|--------|
 | 1 | Foundation | User can sign in and reach a dashboard | Shipped |
 | 2 | Core AI Platform | Agents collaborate on a research task | Shipped |
-| 3 | Memory System | Agents persist and reuse prior work | Shipped |
+| 3 | Memory System | Agents persist and reuse prior work | Removed 2026-12-19 |
 | 4 | Advanced RAG | Fact-grounded retrieval with citations | Shipped |
-| 5 | Research Workspace | Visual task canvas, agent graph, workspace sharing | Shipped |
-| 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Code shipped (4/4); benchmark unrun |
+| 5 | Research Workspace | Visual task canvas, agent graph, workspace sharing | Removed 2026-12-19 (Activity page remains) |
+| 6 | Causal Attribution ("The Wedge") | Answers say which source caused which claim; ranking refits from measured outcomes | Claim attribution shipped; learned ranking removed 2026-12-19 |
 | — | Multi-Agent Collaboration | Autonomous delegating teams, reputation, failure recovery | Not started |
-| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped; "load balancing" is the app-level leader lock only — no LB or ingress ships |
+| 7 | Horizon Features (Scale Layer) | Plugin/tool-runtime decision, external tool marketplace design, API integrations layer, caching, load balancing, rate limiting | Shipped; Helm chart with Ingress and KEDA worker autoscaling added 2026-12-19 |
 | — | Plugin Ecosystem | Plugin SDK, sandboxed execution, plugin registry, marketplace | Withdrawn (see below) |
-| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped; monitoring is a `/metrics` endpoint only — no scraper, dashboard, or alerting |
+| 9 | Governance + Production | Security hardening, audit logging, compliance/safety layer, MVP release, CI/CD, monitoring & alerts | Shipped; Prometheus rules and alert tests in `infra/monitoring` (optional overlay) |
 
 Each phase is delivered incrementally; the project is runnable after every phase.
+
+## Review fixes and a generated API contract — 2026-12-21
+
+An independent review of the slimmed-down tree found places where the code
+guaranteed less than the docs said. Each fix below has a test that fails
+without it.
+
+- **Auth.** A deployed environment (`ENV=staging|production`) refuses any JWT
+  secret this repository publishes. Before this, the `.env.example` value
+  passed validation, and `docker-compose.prod.yml` now sets `ENV=production`
+  for the API. Refresh tokens are single-use: a replayed token revokes its
+  whole session family (RFC 9700 §4.14.2), with a 30-second grace window for
+  tabs refreshing at once. Previously a rotated token kept working until it
+  expired.
+- **Evidence.** The number check now tells `.5` from `5`. Tokenized
+  identically, they had let a passage reporting half a percent support a
+  claim of five percent. The quality gate covers the case.
+- **Gateway.** A backend stream that ends without `[DONE]` or a
+  `finish_reason` is a failure: it falls back before the first token and is
+  an error after it. The gateway no longer reports a truncated answer as a
+  completed generation.
+- **Data scope.** Every chunk search requires an owner. Metadata filters
+  match identically on PostgreSQL and SQLite, and a new `postgres` test
+  marker runs those cases on real pgvector in CI. Account hard-delete removes
+  Lodestone vectors, and audits any it cannot remove. The data export
+  includes attribution runs, which keep their own copies of questions,
+  answers and passages.
+- **Jobs and deployment.** Dead-letter retry takes the same
+  `FOR NO KEY UPDATE` account lock as admission. The Helm gateway reads
+  `GATEWAY_API_KEY` and keeps backend credentials in a Secret, and disabling
+  the worker Deployment gives the API in-process workers. Caddy no longer
+  receives the application's `.env`.
+- **API contract** ([ADR-0007](adr/0007-generated-api-types.md)).
+  `apps/api/openapi.json` is committed, and the frontend's API types are
+  generated from it. The hand-written types it replaced had already drifted.
+  CI fails on drift in either direction. The unused `packages/` workspace is
+  removed.
+- **Slow evidence.** A status endpoint lets the answer view keep waiting, with
+  backoff, for attribution that lands minutes later behind a queue. The e2e
+  mocks now speak the SSE v2 protocol the backend actually emits.
+- **Retired data.** Migration 0020 kept the old memories table as
+  `legacy_memories` rather than dropping user data. Admin export includes it,
+  and hard-delete removes a user's rows from it.
+
+## Model gateway, quality gate, Kubernetes — 2026-12-19
+
+Added after the removals below, each measured in [EVIDENCE.md](EVIDENCE.md).
+
+- **Model gateway** (`apps/gateway`). An OpenAI-compatible service in front of
+  Ollama and llama.cpp: bounded per-backend queues (429 when full), health
+  probes, least-expected-latency routing, fallback until the first token, and
+  TTFT, tokens-per-second and queue-wait metrics. `LLM_PROVIDER=gateway`
+  routes the API through it.
+- **Quality gate** (`apps/api/evals`). 19 fixed questions through the real
+  pipeline on every backend CI run; any metric below the committed baseline
+  fails the build. Its first run found the evidence checker accepted claims
+  with a changed number; claims are now unsupported unless every number they
+  state appears in the evidence.
+- **Helm chart with KEDA** (`deploy/helm/nexus`). Workers scale from zero on
+  queued jobs. The first kind run found that the per-account admission lock
+  (`FOR UPDATE`) starved behind workers' foreign-key locks until the API's
+  connection pool ran out; it is now `FOR NO KEY UPDATE`.
+
+## Focus on document evidence — 2026-12-19
+
+Nexus is narrowed to one job: upload documents, ask questions, and see which
+passages support each claim, on local or hosted models. Features that did not
+serve that job were removed. This entry supersedes older notes below where they
+conflict.
+
+- **Learned ranking (recalibration) removed.** It was off by default
+  (`recalibration_enabled=False`), trained hourly anyway, and its first benchmark
+  found 1 improvement in 20 runs. Removed: `recalibration.py`, `ranker.py`,
+  `trainer.py`, `benchmark.py`, `replay.py`, `core/leader.py`, the
+  `/attribution/recalibration/*` and `/attribution/{id}/replay` endpoints, the
+  "Replay ranking" button, and the two weight tables (migration
+  `0018_drop_recalibration`). Claim-level attribution is unchanged.
+- **Legacy pages and the model override box removed.** `/dashboard`, `/agents`
+  and `/memory` only redirected. The free-text model override expected exact
+  model names; model choice returns with the model gateway.
+- **One agent instead of three.** The Coding and Writing agents differed from the
+  Research agent only in their system prompt, and the keyword router chose
+  between them. Every query now runs on `ResearchAgent`; the routing
+  `reasoning` SSE event is no longer emitted.
+- **Cost estimates and the daily turn limit removed.** Local models have no
+  per-token price and most providers had no configured price, so the estimate
+  was usually blank. `DAILY_TURN_LIMIT`, `MODEL_PRICES` and
+  `turn_usage.estimated_usd` (migration `0019_drop_turn_cost`) are gone. Per-turn
+  token counts, durations and the per-minute rate limit stay; Activity shows a
+  success rate instead of cost.
+- **Chat memory removed.** Automatic extraction stored LLM-written "facts" about
+  the user and mixed them into retrieval next to document passages, where they
+  could steer answers without being citable evidence. Removed: `app/memory/`
+  (extraction, evolution, ranking, fusion, persistence), `/memories` and
+  `/workspaces/{id}/memories`, Settings → Memory, the Memory tab in the context
+  panel, team memory sharing, and the `memories` table (migration
+  `0020_drop_memories`). Context assembly moved to `app/rag/retrieval/context.py`
+  and now uses conversation history and documents only. Admin export no longer
+  has a `memories` field.
+- **Team workspaces and live collaboration removed.** Sharing a conversation
+  with a workspace, presence, typing indicators and the Redis relay that synced
+  them across API replicas served a multi-user product Nexus is not. Removed:
+  `routers/collab.py` (WebSocket), `routers/workspaces.py`, session sharing,
+  the Team page, `WORKSPACE_CHANNEL`, and the two-replica presence drill
+  (`check_replicas.sh`, `replica_smoke.py`) with its CI step. Sessions are now
+  readable by their owner only. The `workspaces` and `workspace_members` tables
+  and the `workspace_id` columns stay as an unused scaffold, so no migration.
 
 ## Phase 6 milestone status
 

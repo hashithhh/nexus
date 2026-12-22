@@ -5,8 +5,8 @@
   "scripts": {
     "build": "node -e \"console.log('Python backend uses pip install -e .')\"",
     "dev": "uvicorn app.main:app --reload --port 8000",
-    "lint": "python -m ruff check app tests && python -m ruff format --check app tests",
-    "test": "python -m pytest -q",
+    "lint": "python -m ruff check app tests evals && python -m ruff format --check app tests evals",
+    "test": "python -m pytest -q && python -m evals.quality_gate",
     "type-check": "python -m mypy app",
     "clean": "python -c \"import shutil; [shutil.rmtree(p,ignore_errors=True) for p in ['.pytest_cache','.mypy_cache','.ruff_cache','__pycache__','.coverage','htmlcov']]\""
   }

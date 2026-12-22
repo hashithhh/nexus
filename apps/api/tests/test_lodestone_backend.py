@@ -25,8 +25,8 @@ import pytest
 from sqlalchemy import select
 
 from app.core.config import reset_settings_cache
-from app.memory.retrieval_fusion import DocumentChunkRetriever
 from app.models.rag import Embedding
+from app.rag.retrieval.context import DocumentChunkRetriever
 from app.rag.retrieval.service import RetrievalService
 from app.rag.vector_backend import LodestoneClient, LodestoneError, vector_key
 
@@ -187,7 +187,7 @@ async def test_metadata_filter_and_exclude(db_session, lodestone) -> None:
     assert got and all(r.metadata["project"] == "beta" for r in got)
 
     first = got[0].chunk_id
-    similar = await service.get_similar_chunks(chunk_id=first, limit=8)
+    similar = await service.get_similar_chunks(chunk_id=first, owner_id=owner, limit=8)
     assert first not in {r.chunk_id for r in similar}
 
 
@@ -213,7 +213,7 @@ async def test_delete_document_removes_its_vectors(db_session, fake, lodestone) 
     document = (await service.search_documents(query=TOPICS[0], limit=1, owner_id=owner))[0]
     keys_before = set(fake.vectors)
 
-    await service.delete_document(document.document_id)
+    await service.delete_document(document.document_id, owner_id=owner)
 
     removed = keys_before - set(fake.vectors)
     assert removed == {vector_key(document.chunk_id)}
@@ -296,7 +296,7 @@ async def test_against_a_real_lodestone_server(db_session, real_lodestone) -> No
         )
 
     document = got[0].document_id
-    await service.delete_document(document)
+    await service.delete_document(document, owner_id=owner)
     after = await service.search_documents(query="hnsw graph recall", limit=8, owner_id=owner)
     assert document not in {r.document_id for r in after}
     await real_lodestone.aclose()

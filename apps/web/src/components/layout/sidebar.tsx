@@ -3,16 +3,14 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  Brain,
+  Activity,
   Library,
   LogOut,
   MessageSquare,
   Moon,
-  Network,
   Plus,
   Settings,
   Sun,
-  Users,
   type LucideIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -45,10 +43,8 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { href: "/chat", label: "Chat", icon: MessageSquare },
-  { href: "/agents", label: "Agents", icon: Network },
-  { href: "/memory", label: "Memory", icon: Brain },
   { href: "/knowledge", label: "Knowledge", icon: Library },
-  { href: "/team", label: "Team", icon: Users },
+  { href: "/activity", label: "Activity", icon: Activity },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -72,12 +68,13 @@ function NavLink({
     <Link
       href={item.href}
       onClick={onNavigate}
+      aria-label={item.label}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex h-8 items-center gap-2.5 rounded-md px-2.5 text-[13px] font-medium transition-colors",
+        "flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13px] font-medium transition-colors",
         collapsed && "justify-center px-0",
         active
-          ? "bg-accent text-foreground"
+          ? "bg-primary/10 text-foreground ring-1 ring-inset ring-primary/15"
           : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >

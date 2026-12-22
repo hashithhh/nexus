@@ -1,0 +1,92 @@
+name: Helm chart
+
+# Lints the chart and validates every rendered manifest, including the KEDA
+# ScaledObject and TriggerAuthentication, against Kubernetes and CRD schemas.
+# deploy/helm/nexus/README.md has the kind walkthrough this cannot run.
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/helm/**", ".github/workflows/helm.yml"]
+  pull_request:
+    paths: ["deploy/helm/**", ".github/workflows/helm.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CHART: deploy/helm/nexus
+  KUBECONFORM_VERSION: v0.6.7
+  CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar -xz -C /usr/local/bin kubeconform
+
+      - name: Lint
+        run: helm lint "$CHART" -f "$CHART/ci/kind-values.yaml" --strict
+
+      # Two shapes: the kind values (in-cluster datastores, KEDA, no web) and
+      # a production-like render (external datastores, ingress, PDB).
+      - name: Render and validate
+        run: |
+          helm template nexus "$CHART" -f "$CHART/ci/kind-values.yaml" > kind.yaml
+          helm template nexus "$CHART" \
+            --set secrets.jwtSecret=ci-only-secret-not-for-production-use \
+            --set database.url=postgresql+asyncpg://u:p@db.example:5432/nexus \
+            --set redis.url=redis://redis.example:6379/0 \
+            --set ingress.enabled=true > production.yaml
+          for f in kind.yaml production.yaml; do
+            kubeconform -strict -summary -kubernetes-version 1.30.0 \
+              -schema-location default -schema-location "$CRD_SCHEMAS" "$f"
+          done
+
+      - name: Check gateway Secrets and in-process workers
+        run: |
+          helm template nexus "$CHART" -f "$CHART/ci/kind-values.yaml" --set worker.enabled=false > inline.yaml
+          for f in kind.yaml production.yaml inline.yaml; do
+            awk '
+              /^---/ { deployment = gateway = 0 }
+              /^kind: Deployment$/ { deployment = 1 }
+              deployment && /^        - name:/ { gateway = ($3 == "gateway") }
+              deployment && /name: GATEWAY_BACKENDS/ && /value:/ { exit 1 }
+              deployment && /- name: GATEWAY_(API_KEY|BACKENDS)$/ {
+                key = $3
+                if (getline <= 0 || $1 != "valueFrom:") exit 1
+                if (getline <= 0 || $1 != "secretKeyRef:") exit 1
+                if (getline <= 0 || $1 != "name:" || !$2) exit 1
+                if (getline <= 0 || $1 != "key:" || $2 != key) exit 1
+                if (gateway) found[key] = 1
+              }
+              END { if (!found["GATEWAY_API_KEY"] || !found["GATEWAY_BACKENDS"]) exit 1 }
+            ' "$f"
+            echo "$f gateway Secret checks passed"
+          done
+          awk '
+            /^---/ { api = 0 }
+            /^        - name: api$/ { api = 1 }
+            api && /- name: JOB_WORKERS$/ {
+              if (getline > 0 && $1 == "value:" && $2 ~ /^"[1-9][0-9]*"$/) found = 1
+            }
+            END { exit !found }
+          ' inline.yaml
+          echo "API in-process worker check passed"
+
+      - name: Required values fail loudly
+        run: |
+          if helm template nexus "$CHART" > /dev/null 2> err.txt; then
+            echo "rendered without secrets.jwtSecret"; exit 1
+          fi
+          grep -q "secrets.jwtSecret is required" err.txt

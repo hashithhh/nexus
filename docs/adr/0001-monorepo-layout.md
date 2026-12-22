@@ -1,7 +1,7 @@
 # ADR-0001: Monorepo with apps/ + packages/
 
 Date: 2026-06-22
-Status: Accepted
+Status: Accepted. The `packages/*` workspace was removed by [ADR-0007](0007-generated-api-types.md).
 
 ## Context
 The platform has a frontend (Next.js), a backend (FastAPI), and will grow shared

@@ -293,3 +293,52 @@ async def test_documents_list_endpoint(client):
     assert items[0]["filename"] == "notes.md"
     assert items[0]["chunk_count"] >= 1
     assert items[0]["doc_metadata"]["size"] == len(b"# Memory\nShared substrates compound context.")
+
+
+async def test_unicode_export_and_moderation_roundtrip(client):
+    headers = await _register(client, "export.labels@example.com")
+    sid = str(uuid.uuid4())
+    path = f"/api/v1/sessions/{sid}"
+    messages = [
+        {"role": "user", "content": "తెలుగు ప్రశ్న", "createdAt": 1000, "id": str(uuid.uuid4())},
+        {
+            "role": "assistant",
+            "content": "Answer",
+            "createdAt": 2000,
+            "id": str(uuid.uuid4()),
+            "flagged": True,
+            "flaggedCategories": ["review"],
+            "sources": [{"filename": "paper.pdf"}],
+        },
+    ]
+    stored = await client.post(path + "/messages", headers=headers, json={"messages": messages})
+    assert stored.status_code == 200
+    result = (await client.get(path, headers=headers)).json()["messages"][1]
+    assert result["flagged"] and result["flaggedCategories"] == ["review"]
+    for fmt in ("markdown", "json"):
+        response = await client.get(path + "/export?format=" + fmt, headers=headers)
+        assert response.status_code == 200
+        assert "filename*=UTF-8''" in response.headers["content-disposition"]
+        assert "paper.pdf" in response.text
+
+
+async def test_local_schema_upgrade_preserves_existing_messages(engine, monkeypatch):
+    from types import SimpleNamespace
+
+    from app.db import session
+
+    monkeypatch.setattr(session, "get_engine", lambda: engine)
+    monkeypatch.setattr(
+        session, "get_settings", lambda: SimpleNamespace(uses_sqlite=True, is_prod=False)
+    )
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("DROP TABLE chat_messages")
+        await conn.exec_driver_sql("CREATE TABLE chat_messages (content TEXT)")
+        await conn.exec_driver_sql("INSERT INTO chat_messages VALUES ('old message')")
+    await session.create_database_schema()
+    await session.create_database_schema()
+    async with engine.connect() as conn:
+        result = await conn.exec_driver_sql(
+            "SELECT content, flagged, flagged_categories FROM chat_messages"
+        )
+        assert result.one() == ("old message", 0, None)

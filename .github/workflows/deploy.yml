@@ -14,14 +14,8 @@ name: Deploy
 # before this restart rather than letting every replica race on them.
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_call:
   workflow_dispatch:
-    inputs:
-      image_tag:
-        description: "Image tag to deploy (e.g. v1.0.0, latest, or a full SHA)"
-        required: true
-        default: latest
 
 # One deploy at a time, and never cancel one midway: a half-applied restart
 # is worse than a queued one.
@@ -55,16 +49,6 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Resolve image tag
-        if: steps.configured.outputs.ready == 'true'
-        id: tag
-        run: |
-          if [ "${{ github.event_name }}" = "push" ]; then
-            echo "value=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          else
-            echo "value=${{ inputs.image_tag }}" >> "$GITHUB_OUTPUT"
-          fi
-
       # DEPLOY_KNOWN_HOSTS is required rather than falling back to
       # `ssh-keyscan`. Scanning the host at deploy time trusts whatever
       # answers on that IP, which is the attack this key exists to prevent.
@@ -91,53 +75,46 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/nexus' }}
-          IMAGE_TAG: ${{ steps.tag.outputs.value }}
+          IMAGE_TAG: sha-${{ github.sha }}
           OWNER: ${{ github.repository_owner }}
           REVISION: ${{ github.sha }}
         run: |
+          [[ "$DEPLOY_PATH" =~ ^/[a-zA-Z0-9_./-]+$ ]] || exit 1
           ssh -i ~/.ssh/id_deploy -o IdentitiesOnly=yes "$DEPLOY_USER@$DEPLOY_HOST" \
             "DEPLOY_PATH='$DEPLOY_PATH' IMAGE_TAG='$IMAGE_TAG' OWNER='$OWNER' REVISION='$REVISION' bash -euo pipefail -s" <<'REMOTE'
           owner_lc=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
           cd "$DEPLOY_PATH"
 
-          # Match the checkout to the images being deployed, so the compose
-          # files and the code inside the containers are one revision.
+          # Validate both published images before changing the running checkout.
+          test -s .env
+          git diff --quiet && git diff --cached --quiet || exit 1
           git fetch --tags --prune origin
+          for service in api web; do
+            image="ghcr.io/$owner_lc/nexus-$service:$IMAGE_TAG"
+            docker pull "$image"
+            test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")" = "$REVISION"
+          done
+          previous=$(git rev-parse HEAD)
+          compose=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
+          umask 077
+          backup=$(mktemp .env.previous.XXXXXX)
+          cp .env "$backup"
+          rollback() {
+            trap - ERR
+            echo "Restart failed. Restoring the prior checkout and image references."
+            mv "$backup" .env
+            git checkout --detach "$previous"
+            "${compose[@]}" up -d --wait --wait-timeout 300 --no-build
+            exit 1
+          }
+          trap rollback ERR
           git checkout --detach "$REVISION"
-
-          # API_IMAGE/WEB_IMAGE are read by docker-compose.yml. Rewriting them
-          # in .env rather than exporting keeps that file the single source of
-          # truth, so a later manual `docker compose up` on the host brings up
-          # the same images this job deployed.
-          touch .env
           sed -i '/^API_IMAGE=/d;/^WEB_IMAGE=/d' .env
           printf 'API_IMAGE=ghcr.io/%s/nexus-api:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
           printf 'WEB_IMAGE=ghcr.io/%s/nexus-web:%s\n' "$owner_lc" "$IMAGE_TAG" >> .env
-
-          compose="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
-
-          # --no-build is what makes this a deploy rather than a rebuild: both
-          # services declare a build context, and without it Compose would
-          # happily compile Next.js on the production box.
-          $compose pull
-          $compose up -d --no-build --remove-orphans
-
-          # Fail the deploy if the API never becomes healthy, rather than
-          # reporting success over a crash-looping container.
-          for attempt in $(seq 1 30); do
-            state=$($compose ps --format json api | head -1 | grep -o '"Health":"[a-z]*"' | cut -d'"' -f4 || true)
-            if [ "$state" = "healthy" ]; then
-              break
-            fi
-            if [ "$attempt" = "30" ]; then
-              echo "API did not become healthy within 5 minutes; recent logs:"
-              $compose logs --tail 60 api
-              exit 1
-            fi
-            sleep 10
-          done
-
-          docker image prune -f
+          "${compose[@]}" up -d --wait --wait-timeout 300 --no-build
+          trap - ERR
+          rm "$backup"
           echo "Deployed $REVISION as $IMAGE_TAG."
           REMOTE
 

@@ -13,10 +13,21 @@
 # docs/DEPLOYMENT.md for what to do if you don't have one yet (e.g. a cloud
 # load balancer or Cloudflare terminating TLS in front of this instead).
 services:
+  # .env says ENV=development so a local `docker compose up` starts with the
+  # example secret. Under this overlay the API runs as production: it refuses
+  # a published JWT secret and refuses to fall back to non-semantic hash
+  # embeddings when no embedding key is set (see app/core/config.py).
+  api:
+    environment:
+      ENV: production
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
-    env_file: [.env]
+    # Only what the Caddyfile reads. The internet-facing proxy gets none of
+    # the application's secrets (JWT, database, provider keys) from .env.
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
     ports:
       - "80:80"
       - "443:443"

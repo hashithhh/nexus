@@ -122,3 +122,6 @@ OmniRoute/
 # apps/web/src/lib — re-include it (it is application code, not build output).
 !apps/web/src/lib/
 !apps/web/src/lib/**
+
+# ---- Personal note vaults ----
+.obsidian/

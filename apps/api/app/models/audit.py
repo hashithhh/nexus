@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
@@ -71,7 +72,7 @@ class AuditLog(Base):
     # can be shown their own audit trail without seeing everyone else's.
     workspace_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), nullable=True, index=True)
 
-    detail: Mapped[dict] = mapped_column(
+    detail: Mapped[dict[str, Any]] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict
     )
 

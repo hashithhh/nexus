@@ -1,7 +1,11 @@
 # Phase 6 benchmark — does recalibration actually improve retrieval?
 
-Phase 6 measures which retrieved chunks causally produced an answer, learns
-ranking weights from those measurements, and applies them to live retrieval.
+> **Historical.** The recalibration loop and this benchmark endpoint were removed
+> on 2026-12-19. The first run found 1 improvement in 20 runs and 19 unchanged.
+> Kept as the record of that result.
+
+Phase 6 estimates which retrieved passages support an answer, learns ranking
+weights from those measurements, and can apply them to live retrieval.
 That chain is only worth having if the ranking genuinely improved. This is how
 that gets checked, and what the check is and is not evidence of.
 
@@ -10,8 +14,9 @@ that gets checked, and what the check is and is not evidence of.
 Every completed attribution run is replayed: the chunks it retrieved are
 re-scored under the currently active weight set, and the resulting order is
 compared against the order that turn actually saw. Both orderings are scored
-against the same labels — which chunks the attribution engine *measured* as
-causing a claim.
+against the same labels, derived from how well a passage supports a claim
+alone and how much its removal lowers the support score. The model does not
+generate a second answer with that passage removed.
 
 | Metric | Meaning | Direction |
 |---|---|---|
@@ -40,6 +45,30 @@ curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/attribution/recalibration
 Response shape is `BenchmarkOut` (see [API_CONTRACTS.md](API_CONTRACTS.md)).
 The fields to read first are `precision_delta`, `mrr_delta`, and the
 `runs_improved` / `runs_regressed` split.
+
+### Restrict a benchmark to one experiment
+
+Record the server `message_id` returned by each query or SSE envelope. Pass the
+IDs as repeated query parameters, up to 400 IDs per request.
+
+```bash
+curl -fsSG -H "Authorization: Bearer $TOKEN" \
+  --data-urlencode "message_id=$FIRST_ID" --data-urlencode "message_id=$SECOND_ID" \
+  "$API/api/v1/attribution/recalibration/benchmark"
+```
+
+Without a filter the endpoint counts **all completed runs**. Compare
+`messages_measured` with the number of distinct requested IDs. A positive
+`messages_missing` indicates requested turns without a completed measurement.
+Background capture may still be running. A measurement can also fail or be
+skipped if the worker reaches `ATTRIBUTION_MAX_PENDING` (default 128 including
+active jobs). Each worker runs up to `ATTRIBUTION_CONCURRENCY` captures at once
+(default 2), capped at half the configured pool size with a minimum of one.
+
+`runs_evaluated + runs_skipped` counts measurements. A message measured more
+than once contributes multiple runs. The 2026-08-15 notes record 39 generated
+turns and 59 completed runs. The original IDs are unavailable here, so the
+origin of the extra 20 runs remains unverified.
 
 ## Results
 

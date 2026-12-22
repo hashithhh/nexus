@@ -7,7 +7,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { FileText, Loader2, Mic, Paperclip, Send, Sparkles, Square, X } from "lucide-react";
+import { FileText, Loader2, Paperclip, Send, Sparkles, Square, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -57,15 +57,18 @@ export function Composer({
 
   useEffect(resize, [value, resize]);
 
+  const uploading = attachments.some((file) => file.status === "uploading");
+
   function submit() {
     const query = value.trim();
-    if (!query || isStreaming) return;
+    if (!query || isStreaming || uploading) return;
     setValue("");
+    setAttachments([]);
     onSend(query);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey) {
+    if (!event.nativeEvent.isComposing && event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       submit();
     }
@@ -128,7 +131,8 @@ export function Composer({
                 </span>
               )}
               <button
-                aria-label={`Remove ${attachment.name}`}
+                disabled={attachment.status === "uploading"}
+                aria-label={`Dismiss ${attachment.name}`}
                 className="text-subtle transition-colors hover:text-foreground"
                 onClick={() =>
                   setAttachments((prev) =>
@@ -143,7 +147,7 @@ export function Composer({
         </div>
       )}
 
-      <div className="rounded-xl border bg-surface shadow-elevated transition-shadow focus-within:border-primary/40 focus-within:shadow-glow-sm">
+      <div className="rounded-2xl border border-input bg-surface shadow-elevated transition-shadow focus-within:border-primary/40 focus-within:shadow-glow-sm">
         <textarea
           ref={textareaRef}
           rows={1}
@@ -151,11 +155,11 @@ export function Composer({
           autoFocus={autoFocus}
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={onKeyDown}
-          placeholder="Ask anything…"
+          placeholder="Ask a question or attach a document…"
           aria-label="Message Nexus"
-          className="block max-h-[220px] w-full resize-none bg-transparent px-4 pt-3.5 text-[13.5px] leading-relaxed outline-none placeholder:text-subtle focus-visible:ring-0 focus-visible:ring-offset-0"
+          className="block max-h-[220px] w-full resize-none bg-transparent px-5 pt-4 text-base sm:text-[15px] leading-relaxed outline-none placeholder:text-subtle focus-visible:ring-0 focus-visible:ring-offset-0"
         />
-        <div className="flex items-center gap-1 px-2.5 pb-2.5 pt-1.5">
+        <div className="flex items-center gap-1 px-3 pb-3 pt-3">
           <input
             ref={fileInputRef}
             type="file"
@@ -179,22 +183,6 @@ export function Composer({
               Add PDF, text, or Markdown to the knowledge base
             </TooltipContent>
           </Tooltip>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Voice input (coming soon)"
-                  disabled
-                >
-                  <Mic />
-                </Button>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top">Voice input coming soon</TooltipContent>
-          </Tooltip>
-
           <div className="flex-1" />
 
           <Tooltip>
@@ -224,7 +212,7 @@ export function Composer({
               variant="gradient"
               size="icon-sm"
               onClick={submit}
-              disabled={!value.trim()}
+              disabled={!value.trim() || uploading}
               aria-label="Send message"
             >
               <Send />

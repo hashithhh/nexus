@@ -108,7 +108,51 @@ def test_sole_evidence_has_positive_necessity() -> None:
     assert scored[0][0] > 0.0  # necessity of the sole evidence chunk
 
 
+def test_a_changed_number_is_not_supported_by_the_original_figure() -> None:
+    """Most words match, but the one fact that matters does not."""
+    evidence = "The south field trial measured solar panel efficiency at 24 percent."
+    scorer = CausalScorer([evidence, "Unrelated notes about cafeteria opening hours."])
+    true_terms = CausalScorer._terms(evidence)
+    false_terms = CausalScorer._terms(evidence.replace("24", "31"))
+
+    true_support, _ = scorer.contributions(true_terms, similarities=[0.9, 0.0])
+    false_support, _ = scorer.contributions(false_terms, similarities=[0.9, 0.0])
+
+    assert true_support > 0.8
+    assert false_support == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_claim_is_credited_only_for_the_numbers_its_chunks_contain() -> None:
+    scorer = CausalScorer(
+        [
+            "The team tested 36 panels.",
+            "The trial lasted 14 days.",
+        ]
+    )
+    terms = CausalScorer._terms("The team tested 36 panels over 14 days.")
+    full, scored = scorer.contributions(terms, similarities=[0.0, 0.0])
+
+    # Each chunk alone carries one of the two numbers, so neither suffices...
+    assert scored[0][1] < full and scored[1][1] < full
+    # ...and each is necessary: removing it loses a number.
+    assert scored[0][0] > 0.0 and scored[1][0] > 0.0
+
+
 # ------------------------------------------------------------------ end to end
+
+
+async def test_one_wrong_number_makes_a_claim_unsupported(db_session) -> None:
+    chunk = "On 9 May the Kestrel API returned errors for 47 minutes."
+    retrievals = [AttributionRetrieval(id=uuid.uuid4(), content=chunk)]
+    engine = CausalAttributionEngine(db_session)
+
+    right = await engine.score("The Kestrel API returned errors for 47 minutes.", retrievals)
+    wrong = await engine.score(
+        "On 16 May the Kestrel API returned errors for 47 minutes.", retrievals
+    )
+
+    assert right[0].supported
+    assert not wrong[0].supported
 
 
 async def _make_user(db, email: str) -> User:
@@ -206,3 +250,37 @@ async def test_unsupported_claim_is_flagged(db_session) -> None:
     assert grounded.supported is True
     assert invented.supported is False
     assert invented.support < grounded.support
+
+
+@pytest.mark.parametrize(
+    ("source", "claim", "expected"),
+    [
+        (".5", "5", False),
+        (".5", "0.5", True),
+        ("0.50", "0.5", True),
+        (".5 percent", "5 percent", False),
+        (".50%", "0.5 percent", True),
+        ("-.5", "-0.5", True),
+        ("-.5", ".5", False),
+        ("1,200", "1200", True),
+        ("4 panels", "9 panels", False),
+        ("24.2 percent", "24.8 percent", False),
+        ("24.20 percent", "24.2%", True),
+        ("1,500 panels", "1500 panels [1]", True),
+        ("-5 degrees", "5 degrees", False),
+        ("24 panels and 36 sensors", "36 panels and 24 sensors", False),
+        ("24 panels and 36 sensors", "24 panels and 36 sensors", True),
+    ],
+)
+async def test_quantity_support(db_session, source, claim, expected):
+    retrievals = [AttributionRetrieval(id=uuid.uuid4(), content=f"The trial measured {source}.")]
+    result = await CausalAttributionEngine(db_session).score(
+        f"The trial measured {claim}.", retrievals
+    )
+    assert result[0].supported is expected
+
+
+@pytest.mark.parametrize(("text", "number"), [("in 2024.", "2024"), ("version 3.", "3")])
+def test_integer_before_sentence_period(text, number):
+    assert CausalScorer._terms(text) == CausalScorer._terms(text[:-1])
+    assert number in CausalScorer._terms(text)

@@ -1,0 +1,67 @@
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+tests:
+  - name: Repeated takeovers aggregate across workers and isolate job types
+    interval: 1m
+    input_series:
+      - series: 'nexus_jobs_total{job="nexus",instance="a",kind="ingest",event="reclaimed"}'
+        values: '0 0 0 0 0 0 0 0 1 1 2 2 2+0x12'
+      - series: 'nexus_jobs_total{job="nexus",instance="b",kind="ingest",event="reclaimed"}'
+        values: '0 0 0 0 0 0 0 0 0 1 1 1 1+0x12'
+      - series: 'nexus_jobs_total{job="nexus",instance="b",kind="attribution",event="reclaimed"}'
+        values: '0 0 0 0 0 0 0 0 1 1 1 1 1+0x12'
+      - series: 'nexus_jobs_total{job="nexus",kind="attribution",event="claimed"}'
+        values: '0+10x24'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NexusRepeatedLeaseExpiry
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: NexusRepeatedLeaseExpiry
+        exp_alerts:
+          - exp_labels: {severity: warning, kind: ingest}
+            exp_annotations:
+              summary: Check worker restarts and job duration against the lease
+      - eval_time: 23m
+        alertname: NexusRepeatedLeaseExpiry
+        exp_alerts: []
+  - name: Gateway alerts distinguish one backend down from all backends down
+    interval: 1m
+    input_series:
+      - series: 'gateway_backend_healthy{backend="ollama"}'
+        values: '1 1 0 0 0 0 0 0 0 0'
+      - series: 'gateway_backend_healthy{backend="llamacpp"}'
+        values: '1 1 1 1 1 1 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayNoHealthyBackend
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: GatewayBackendDown
+        exp_alerts:
+          - exp_labels: {severity: warning, backend: ollama}
+            exp_annotations:
+              summary: A model backend has failed health checks for five minutes; capacity is reduced
+      - eval_time: 8m
+        alertname: GatewayNoHealthyBackend
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations:
+              summary: Every model backend is out of rotation; chat requests are failing with 503
+  - name: Gateway shedding fires only on sustained capacity refusals
+    interval: 1m
+    input_series:
+      - series: 'gateway_rejected_total{reason="queues_full"}'
+        values: '0 1 2 3 4 10 20 30 30 30'
+      - series: 'gateway_rejected_total{reason="unknown_model"}'
+        values: '0 50 100 150 200 250 300 350 400 450'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GatewayShedding
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: GatewayShedding
+        exp_alerts:
+          - exp_labels: {severity: warning}
+            exp_annotations:
+              summary: Requests are refused for capacity; add backend slots or replicas

@@ -1,0 +1,35 @@
+{
+  "lease_seconds": 5,
+  "claim_to_completion_seconds": 5.052034,
+  "documents": 1,
+  "events": [
+    {
+      "event": "submitted",
+      "state": "queued",
+      "attempt": 0,
+      "error_code": null,
+      "occurred_at": "2026-12-19T15:15:30.238725Z"
+    },
+    {
+      "event": "claimed",
+      "state": "running",
+      "attempt": 1,
+      "error_code": null,
+      "occurred_at": "2026-12-19T15:15:30.951739Z"
+    },
+    {
+      "event": "reclaimed",
+      "state": "running",
+      "attempt": 2,
+      "error_code": null,
+      "occurred_at": "2026-12-19T15:15:35.964452Z"
+    },
+    {
+      "event": "completed",
+      "state": "completed",
+      "attempt": 2,
+      "error_code": null,
+      "occurred_at": "2026-12-19T15:15:36.003773Z"
+    }
+  ]
+}

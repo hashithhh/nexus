@@ -17,7 +17,7 @@ services:
     # from outside the host. Override POSTGRES_BIND (e.g. to a VPN-only
     # interface) if a real external client needs direct access.
     ports:
-      - "${POSTGRES_BIND:-127.0.0.1}:5432:5432"
+      - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "${REDIS_BIND:-127.0.0.1}:6379:6379"
+      - "${REDIS_BIND:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     volumes:
       - redisdata:/data
     healthcheck:
@@ -53,7 +53,7 @@ services:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
-    env_file: [.env]
+    env_file: ["${NEXUS_ENV_FILE:-.env}"]
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-research}:${POSTGRES_PASSWORD:-research}@postgres:5432/${POSTGRES_DB:-research_platform}
       REDIS_URL: redis://redis:6379/0
@@ -65,7 +65,7 @@ services:
     # container-to-container access (e.g. from Caddy) uses the internal
     # research-net network and is unaffected by this binding either way.
     ports:
-      - "${API_BIND:-127.0.0.1}:8000:8000"
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready', timeout=5).read()"]
       interval: 10s
@@ -93,7 +93,7 @@ services:
     depends_on:
       api: { condition: service_healthy }
     ports:
-      - "${WEB_BIND:-127.0.0.1}:3000:3000"
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
       interval: 10s

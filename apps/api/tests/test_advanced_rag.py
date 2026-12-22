@@ -1,26 +1,14 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.memory.retrieval_fusion import DocumentChunkRetriever, UnifiedSearchResult
+from app.rag.retrieval.context import DocumentChunkRetriever, UnifiedSearchResult
 from app.rag.retrieval.context_compressor import ContextCompressor
 from app.rag.retrieval.query_rewriter import QueryRewriter
 from app.rag.retrieval.reasoning import MultiDocumentReasoner
-
-
-@dataclass
-class MockMemory:
-    content: str
-    memory_type: str = "fact"
-
-
-@dataclass
-class MockRankedMemory:
-    memory: MockMemory
 
 
 @pytest.mark.asyncio
@@ -79,15 +67,16 @@ def test_context_compressor_reduces_token_usage():
 def test_multi_document_reasoner_detects_conflicts_and_complements():
     reasoner = MultiDocumentReasoner()
 
-    # 1. Contradiction: Hex colors are different
-    memories = [
-        MockRankedMemory(
-            memory=MockMemory(
-                content="User prefers dark mode background #000000", memory_type="preference"
-            )
-        )
-    ]
+    # Contradiction: the two documents give different hex colors.
     chunks = [
+        UnifiedSearchResult(
+            source="document",
+            content="The recommended dark mode background is #000000.",
+            vector_score=0.8,
+            keyword_score=0.8,
+            hybrid_score=0.8,
+            document_title="old-guide.md",
+        ),
         UnifiedSearchResult(
             source="document",
             content="The recommended dark mode background is #1e1e2e.",
@@ -95,10 +84,10 @@ def test_multi_document_reasoner_detects_conflicts_and_complements():
             keyword_score=0.8,
             hybrid_score=0.8,
             document_title="style-guide.md",
-        )
+        ),
     ]
 
-    reasoning_text = reasoner.reason("dark mode background", memories, chunks)
+    reasoning_text = reasoner.reason("dark mode background", chunks)
     assert "Potential Conflicts Found" in reasoning_text
     assert "#000000" in reasoning_text and "#1e1e2e" in reasoning_text
     assert "Citation Rule" in reasoning_text
@@ -132,58 +121,3 @@ async def test_hybrid_document_search_combines_vector_and_keyword(db_session):
     # Check that keyword scores are computed
     assert results[0].keyword_score > 0 or results[1].keyword_score > 0
     assert results[0].hybrid_score > 0
-
-
-@pytest.mark.asyncio
-async def test_extractor_hybrid_llm_based():
-    from app.memory.extraction import ExtractedMemoryType, MemoryExtractor
-
-    extractor = MemoryExtractor(capture_interactions=False)
-    llm_output = (
-        '{"content": "User lives in Tokyo", "type": "fact", "importance": 0.9, "slot": "location", "exclusive": true}\n'
-        '{"content": "User prefers visual studio code", "type": "preference", "importance": 0.8, "slot": "ide", "exclusive": false}'
-    )
-    mock_llm = AsyncMock(return_value=llm_output)
-
-    candidates = await extractor.extract_with_llm(
-        "I live in Tokyo and use VS Code.", "Nice setup!", mock_llm
-    )
-
-    assert len(candidates) == 2
-    contents = {c.content for c in candidates}
-    assert "User lives in Tokyo" in contents
-    assert "User prefers visual studio code" in contents
-
-    by_content = {c.content: c for c in candidates}
-    assert by_content["User lives in Tokyo"].memory_type == ExtractedMemoryType.FACT
-    assert by_content["User lives in Tokyo"].slot == "location"
-    assert by_content["User lives in Tokyo"].exclusive is True
-    assert (
-        by_content["User prefers visual studio code"].memory_type == ExtractedMemoryType.PREFERENCE
-    )
-    assert by_content["User prefers visual studio code"].exclusive is False
-
-
-@pytest.mark.asyncio
-async def test_pipeline_process_interaction_hybrid(db_session):
-    from app.memory.pipeline import MemoryPipeline
-
-    llm_output = '{"content": "User lives in Tokyo", "type": "fact", "importance": 0.9, "slot": "location", "exclusive": true}'
-    mock_llm = AsyncMock(return_value=llm_output)
-
-    # We pass mock_llm as the llm_caller
-    pipeline = MemoryPipeline(db_session, llm_caller=mock_llm)
-    user_id = uuid.uuid4()
-
-    # Run pipeline process interaction which will trigger rule-based + LLM-based extraction
-    # Rule-based will extract: "User works at Acme" (from "I work at Acme")
-    # LLM-based will extract: "User lives in Tokyo" (from mocked response)
-    result = await pipeline.process_interaction(
-        "I live in Tokyo and I work at Acme.", "Got it!", user_id
-    )
-
-    # Check that both rule-based and LLM-based candidates were processed
-    assert len(result.created) >= 2
-    created_contents = {m.content for m in result.created}
-    assert "User works at Acme" in created_contents
-    assert "User lives in Tokyo" in created_contents

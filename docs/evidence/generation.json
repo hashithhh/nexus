@@ -1,0 +1,29 @@
+{
+  "warmup": {
+    "first_answer_seconds": 4.498,
+    "turn_seconds": 4.5,
+    "claim_count": 1
+  },
+  "concurrent": [
+    {
+      "first_answer_seconds": 5.951,
+      "turn_seconds": 5.952,
+      "claim_count": 1
+    },
+    {
+      "first_answer_seconds": 6.662,
+      "turn_seconds": 6.663,
+      "claim_count": 1
+    },
+    {
+      "first_answer_seconds": 7.378,
+      "turn_seconds": 7.38,
+      "claim_count": 1
+    },
+    {
+      "first_answer_seconds": 8.081,
+      "turn_seconds": 8.082,
+      "claim_count": 1
+    }
+  ]
+}

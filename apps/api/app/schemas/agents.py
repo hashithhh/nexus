@@ -5,17 +5,21 @@ Defines Pydantic models for validation of queries sent to the multi-agent system
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+import uuid
+
+from pydantic import Field
+
+from app.schemas.common import APIModel
 
 
-class ChatTurn(BaseModel):
+class ChatTurn(APIModel):
     """One prior conversation turn."""
 
     role: str = Field(..., pattern="^(user|assistant)$")
     content: str = Field(..., min_length=1, max_length=8000)
 
 
-class AgentQueryRequest(BaseModel):
+class AgentQueryRequest(APIModel):
     """Validation schema for incoming agent query requests."""
 
     query: str = Field(
@@ -50,9 +54,10 @@ class AgentQueryRequest(BaseModel):
     )
 
 
-class AgentQueryResponse(BaseModel):
+class AgentQueryResponse(APIModel):
     """Validation schema for responses returned by the manager agent."""
 
+    message_id: uuid.UUID
     agent_name: str = Field(
         ...,
         description="The name of the agent that handled the request.",

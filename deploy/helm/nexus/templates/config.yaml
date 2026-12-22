@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "nexus.fullname" . }}-config
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+data:
+  {{- range $key, $value := .Values.config }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- if not .Values.secrets.existingSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "nexus.secretName" . }}
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  JWT_SECRET: {{ required "secrets.jwtSecret is required (32+ characters)" .Values.secrets.jwtSecret | quote }}
+  DATABASE_URL: {{ include "nexus.databaseUrl" . | quote }}
+  REDIS_URL: {{ include "nexus.redisUrl" . | quote }}
+  {{- $libpq := include "nexus.databaseUrl" . | replace "postgresql+asyncpg://" "postgresql://" }}
+  {{- $sslmode := ternary "disable" .Values.database.kedaSslMode .Values.dev.postgres.enabled }}
+  KEDA_POSTGRES_CONNECTION: {{ printf "%s?sslmode=%s" $libpq $sslmode | quote }}
+  {{- range $key, $value := .Values.secrets.extra }}
+  {{ $key }}: {{ $value | quote }}
+  {{- end }}
+{{- end }}

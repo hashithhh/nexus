@@ -15,7 +15,9 @@ dependencies = [
   "uvicorn[standard]>=0.30.0",
   "pydantic>=2.8",
   "pydantic-settings>=2.4",
-  "sqlalchemy[asyncio]>=2.0.30",
+  # <2.1: 2.1 changes how Select is typed (Select[X], not Select[tuple[X]]).
+  # Upgrade deliberately, with requirements.lock.txt, not by drift.
+  "sqlalchemy[asyncio]>=2.0.30,<2.1",
   "asyncpg>=0.29",
   "alembic>=1.13",
   "redis>=5.0",
@@ -36,6 +38,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+semantic = ["onnxruntime==1.32.0", "tokenizers==0.22.2", "numpy==2.5.5"]
 dev = [
   "pytest>=8.3",
   "pytest-asyncio>=0.24",
@@ -54,10 +57,12 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-ra -q --strict-markers"
 markers = [
   "integration: requires live external services",
+  "postgres: runs against PostgreSQL at NEXUS_TEST_POSTGRES_URL (scripts/check_attribution.sh)",
 ]
 
 [tool.ruff]

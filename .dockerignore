@@ -16,3 +16,6 @@
 .env.*
 !.env.example
 infra/*/data/
+**/test-results/
+**/playwright-report/
+**/playwright.local.config.ts

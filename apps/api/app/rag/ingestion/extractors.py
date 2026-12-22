@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from app.core.config import get_settings
 from app.core.exceptions import ValidationError
@@ -15,7 +15,7 @@ from app.core.pii import redact_pii
 @dataclass(frozen=True)
 class ExtractedDocument:
     text: str
-    metadata: dict = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class DocumentTextExtractor:
@@ -58,7 +58,7 @@ class DocumentTextExtractor:
                 combined_metadata["pii_redaction_count"] = redaction.count
         return ExtractedDocument(text=cleaned, metadata=combined_metadata)
 
-    def _extract_pdf(self, content: bytes) -> tuple[str, dict]:
+    def _extract_pdf(self, content: bytes) -> tuple[str, dict[str, Any]]:
         try:
             from pypdf import PdfReader
         except ImportError as e:  # pragma: no cover
@@ -66,8 +66,11 @@ class DocumentTextExtractor:
 
         from io import BytesIO
 
-        reader = PdfReader(BytesIO(content))
-        pages = [page.extract_text() or "" for page in reader.pages]
+        try:
+            reader = PdfReader(BytesIO(content))
+            pages = [page.extract_text() or "" for page in reader.pages]
+        except Exception as exc:
+            raise ValidationError("Could not read PDF. Upload a valid, unlocked PDF.") from exc
         return "\n\n".join(pages), {"page_count": len(reader.pages)}
 
     def clean_text(self, text: str) -> str:

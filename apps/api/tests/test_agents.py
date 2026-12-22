@@ -1,4 +1,4 @@
-"""Unit and integration tests for the multi-agent system."""
+"""Unit and integration tests for the agent pipeline."""
 
 from __future__ import annotations
 
@@ -8,60 +8,22 @@ import pytest
 
 from app.agents.base_agent import AgentConfigurationError, AgentRunResult, BaseAgent
 from app.agents.manager import ManagerAgent
-from app.agents.router import AgentRouter
-
-
-def test_router_routing_logic():
-    """Verify that AgentRouter routes queries to the correct specialized agents."""
-    router = AgentRouter()
-
-    # Coding queries
-    assert router.route("Write a python function to check if a number is prime") == "CodingAgent"
-    assert router.route("How to debug a segmentation fault in C++?") == "CodingAgent"
-    assert router.route("Explain this typescript class structure") == "CodingAgent"
-
-    # Writing queries
-    assert (
-        router.route("Draft a professional email to my manager asking for time off")
-        == "WritingAgent"
-    )
-    assert router.route("Write a short blog post about productivity tips") == "WritingAgent"
-    assert (
-        router.route("Can you proofread this paragraph and fix any grammar issues?")
-        == "WritingAgent"
-    )
-
-    # Research queries
-    assert router.route("Summarize the history of quantum computing") == "ResearchAgent"
-    assert router.route("What are the key facts about the Treaty of Versailles?") == "ResearchAgent"
-    assert (
-        router.route("Analyze the economic impact of clean energy investments") == "ResearchAgent"
-    )
-
-    # Fallback default query
-    assert router.route("Hello, how are you today?") == "ResearchAgent"
-
-    # Phase 2 validation queries
-    assert router.route("Write Python binary search.") == "CodingAgent"
-    assert router.route("Explain quantum computing.") == "ResearchAgent"
-    assert router.route("Write a blog about AI.") == "WritingAgent"
 
 
 @pytest.mark.asyncio
 async def test_manager_delegation():
-    """Verify that ManagerAgent correctly routes and calls execution on the correct agent."""
+    """ManagerAgent runs every query on the research agent."""
     manager = ManagerAgent()
 
     with patch.object(BaseAgent, "run", new_callable=AsyncMock) as mock_run:
         mock_run.return_value = AgentRunResult(
-            agent_name="CodingAgent",
+            agent_name="ResearchAgent",
             response="Mocked Response",
             model_used="gpt-4o-mini",
         )
 
-        # Coding query
         res = await manager.process_query("How to code quicksort in Python?")
-        assert res["agent_name"] == "CodingAgent"
+        assert res["agent_name"] == "ResearchAgent"
         assert res["response"] == "Mocked Response"
         assert res["model_used"] == "gpt-4o-mini"
         mock_run.assert_called_once_with(
@@ -73,30 +35,7 @@ async def test_manager_delegation():
             user_id=None,
             history=None,
             emit=None,
-            workspace_ids=None,
-        )
-
-        mock_run.reset_mock()
-        mock_run.return_value = AgentRunResult(
-            agent_name="WritingAgent",
-            response="Mocked Response",
-            model_used="gpt-4o-mini",
-        )
-
-        # Writing query
-        res = await manager.process_query("Write a poem about rain")
-        assert res["agent_name"] == "WritingAgent"
-        assert res["response"] == "Mocked Response"
-        mock_run.assert_called_once_with(
-            query="Write a poem about rain",
-            model=None,
-            temperature=None,
-            max_tokens=None,
-            db=None,
-            user_id=None,
-            history=None,
-            emit=None,
-            workspace_ids=None,
+            on_retrieval=None,
         )
 
 
@@ -193,9 +132,16 @@ async def test_agents_api_endpoint(client):
 
         assert response.status_code == 200, response.text
         body = response.json()
-        assert body["agent_name"] == "CodingAgent"
+        assert body["agent_name"] == "ResearchAgent"
         assert "import urllib.request" in body["response"]
         assert body["model_used"] == "gpt-4o"
+
+        from app.attribution.scheduler import drain_captures
+
+        await drain_captures()
+        trace = await client.get(f"/api/v1/attribution/{body['message_id']}", headers=headers)
+        assert trace.status_code == 200
+        assert trace.json()["message_id"] == body["message_id"]
 
 
 @pytest.mark.asyncio
@@ -242,15 +188,14 @@ async def test_agents_api_stream_endpoint(client):
     body = response.text
 
     # SSE v2: chronological pipeline events, then deltas, then done.
-    reasoning_pos = body.find("event: reasoning")
     agent_start_pos = body.find("event: agent_start")
     delta_pos = body.find("event: delta")
     done_pos = body.find("event: done")
-    assert -1 < reasoning_pos < agent_start_pos < delta_pos < done_pos
+    assert -1 < agent_start_pos < delta_pos < done_pos
     # The real retrieval stage is surfaced as a tool call.
     assert body.find("event: tool_call") < delta_pos
     assert '"tool": "hybrid_retrieval"' in body
-    assert '"agent_name": "CodingAgent"' in body
+    assert '"agent_name": "ResearchAgent"' in body
     assert "import urllib.request" in body
     # Long responses are split into multiple delta chunks.
     assert body.count("event: delta") > 1
@@ -261,3 +206,27 @@ async def test_agents_api_stream_endpoint(client):
     first_data = body.split("data: ", 1)[1].split("\n", 1)[0]
     envelope = _json.loads(first_data)
     assert set(envelope) == {"type", "timestamp", "session_id", "message_id", "payload"}
+
+
+@pytest.mark.parametrize(
+    ("status", "data", "expected"),
+    [
+        (429, {"error": "private upstream body"}, 429),
+        (500, {"error": "private upstream body"}, 502),
+        (200, {"choices": []}, 502),
+        (200, {"choices": [{"message": {"content": None}}]}, 502),
+    ],
+)
+async def test_provider_failures_are_sanitized(status, data, expected):
+    import httpx
+
+    from app.agents.base_agent import AgentLLMCallError
+
+    agent = BaseAgent(name="Test", system_prompt="Test")
+    with (
+        patch.object(httpx.AsyncClient, "post", return_value=httpx.Response(status, json=data)),
+        pytest.raises(AgentLLMCallError) as error,
+    ):
+        await agent._call_openai_compatible("q", "test", 0, None, "test", "https://example.invalid")
+    assert error.value.status_code == expected
+    assert "private upstream body" not in str(error.value)

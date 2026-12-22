@@ -55,7 +55,7 @@ async def login(payload: UserLogin, db: AsyncSession = Depends(get_db)) -> Token
     return response
 
 
-@router.post("/refresh", response_model=TokenPair)
+@router.post("/refresh", response_model=TokenPair, dependencies=[rate_limit("auth")])
 async def refresh(payload: RefreshRequest, db: AsyncSession = Depends(get_db)) -> TokenPair:
     """Exchange a valid refresh token for a new token pair."""
     service = AuthService(db)

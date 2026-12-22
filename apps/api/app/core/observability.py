@@ -23,6 +23,7 @@ from prometheus_client import (
 )
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response as StarletteResponse
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import get_settings
 from app.core.logging import bind_request_context, get_logger
@@ -36,7 +37,7 @@ def _registry() -> CollectorRegistry:
         registry = CollectorRegistry()
         multiprocess.MultiProcessCollector(registry)  # type: ignore[no-untyped-call]
         return registry
-    return CollectorRegistry()
+    return METRICS
 
 
 _REGISTRY = None
@@ -49,23 +50,38 @@ def get_registry() -> CollectorRegistry:
     return _REGISTRY
 
 
-# --- Metrics ---------------------------------------------------------------
+# Multiprocess collectors are registered only on the scrape side.
+METRICS = CollectorRegistry()
+EMBEDDING_LOOKUPS = Counter(
+    "nexus_embeddings_total", "Embedding resolution", ["purpose", "source"], registry=METRICS
+)
+JOB_EVENTS = Counter(
+    "nexus_jobs_total", "Durable job transitions", ["kind", "event"], registry=METRICS
+)
+JOB_SECONDS = Histogram("nexus_job_seconds", "Work duration", ["kind"], registry=METRICS)
+PROVIDER_EVENTS = Counter(
+    "nexus_model_calls_total", "Model calls", ["provider", "outcome"], registry=METRICS
+)
+TOKEN_USAGE = Counter(
+    "nexus_tokens_total", "Provider reported tokens", ["provider", "direction"], registry=METRICS
+)
+
 HTTP_REQUESTS = Counter(
     "http_requests_total",
     "Total HTTP requests",
     ["method", "path", "status"],
-    registry=None,
+    registry=METRICS,
 )
 HTTP_REQUEST_DURATION = Histogram(
     "http_request_duration_seconds",
     "HTTP request latency in seconds",
     ["method", "path"],
-    registry=None,
+    registry=METRICS,
 )
 HTTP_IN_PROGRESS = Gauge(
     "http_requests_in_progress",
     "In-flight HTTP requests",
-    registry=None,
+    registry=METRICS,
 )
 
 
@@ -87,22 +103,29 @@ class RequestIdMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class MetricsMiddleware(BaseHTTPMiddleware):
-    """Records request count, latency, and in-flight gauge."""
+class MetricsMiddleware:
+    """Measure the complete ASGI response including streamed chunks."""
 
-    async def dispatch(
-        self, request: Request, call_next: Callable[[Request], Awaitable[StarletteResponse]]
-    ) -> StarletteResponse:
-        if request.url.path in ("/metrics", "/health", "/ready"):
-            return await call_next(request)
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] in ("/metrics", "/health", "/ready"):
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        status_code = 500
+
+        async def capture(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = message["status"]
+            await send(message)
 
         HTTP_IN_PROGRESS.inc()
         start = time.perf_counter()
-        status_code = 500
         try:
-            response = await call_next(request)
-            status_code = response.status_code
-            return response
+            await self.app(scope, receive, capture)
         finally:
             elapsed = time.perf_counter() - start
             HTTP_IN_PROGRESS.dec()
@@ -123,7 +146,52 @@ def _normalize_path(request: Request) -> str:
     route = request.scope.get("route")
     if route is not None and getattr(route, "path", None):
         return str(route.path)
-    return request.url.path
+    return "__unmatched__"
+
+
+class TraceMiddleware:
+    """Name spans after routing. Preflight requests may never match a route.
+
+    No raw URLs, query tokens, prompts or response bodies enter span attributes.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["path"] in ("/health", "/ready", "/metrics"):
+            await self.app(scope, receive, send)
+            return
+        from opentelemetry import trace
+        from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
+
+        request = Request(scope)
+        context = TraceContextTextMapPropagator().extract(dict(request.headers))
+        with trace.get_tracer(__name__).start_as_current_span(
+            request.method,
+            context=context,
+            kind=trace.SpanKind.SERVER,
+            attributes={"http.request.method": request.method},
+            record_exception=False,
+            set_status_on_exception=False,
+        ) as span:
+
+            async def capture(message: Message) -> None:
+                if message["type"] == "http.response.start":
+                    span.set_attribute("http.response.status_code", message["status"])
+                    if message["status"] >= 500:
+                        span.set_status(trace.StatusCode.ERROR)
+                await send(message)
+
+            try:
+                await self.app(scope, receive, capture)
+            except Exception:
+                span.set_status(trace.StatusCode.ERROR)
+                raise
+            finally:
+                route = _normalize_path(request)
+                span.set_attribute("http.route", route)
+                span.update_name(f"{request.method} {route}")
 
 
 def configure_otel(app: FastAPI) -> None:
@@ -136,7 +204,6 @@ def configure_otel(app: FastAPI) -> None:
         from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import (
             OTLPSpanExporter,
         )
-        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -152,6 +219,6 @@ def configure_otel(app: FastAPI) -> None:
             )
         )
         trace.set_tracer_provider(provider)
-        FastAPIInstrumentor.instrument_app(app)
+        app.add_middleware(TraceMiddleware)
     except Exception as e:
         logger.warning("otel_init_failed", error=str(e))

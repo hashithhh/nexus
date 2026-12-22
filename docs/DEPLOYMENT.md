@@ -54,8 +54,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up
 
 `docker-compose.prod.yml` adds a Caddy service that terminates TLS and
 reverse-proxies to `web` (everything) and `api` (`/api/*`, which also covers
-the SSE agent stream and the workspace WebSocket — see
-`infra/caddy/Caddyfile`):
+the SSE agent stream — see `infra/caddy/Caddyfile`):
 
 ```bash
 cp .env.example .env
@@ -111,9 +110,8 @@ into the bundle and cannot be changed by restarting the container with a
 different environment. An image built against the `http://localhost:8000`
 default starts perfectly and fails every API call in the browser, so the web
 job never publishes without it. Set it to the site's own origin — Caddy routes
-`/api/*` to the API on the same host, and the workspace WebSocket derives
-`wss://` from this value, which is why it must be absolute rather than a
-relative path.
+`/api/*` to the API on the same host. Keep it absolute rather than a relative
+path.
 
 How that is enforced depends on what you are doing. Tagging a `v*` release
 **fails** the build: you meant to ship, and an image nobody can reach is not
@@ -125,7 +123,7 @@ both cases; only the publish is withheld.
 ### Deploying
 
 `deploy.yml` runs on any `v*` tag, and on demand via **Actions → Deploy → Run
-workflow** with an image tag. Configure these on a `production` environment
+workflow** with the branch or tag whose commit has already been published. Tag deployment waits for both Docker builds. The host verifies the revision label on each `sha-<commit>` image before switching. Configure these on a `production` environment
 (add required reviewers there if you want deploys to need an approval):
 
 | Name | Kind | Purpose |
@@ -171,7 +169,7 @@ reverse proxy broken.
 
 ### Rolling back
 
-Re-run the deploy workflow with the previous tag. Images are immutable and
+If the Compose health wait fails, the host attempts to restore its previous checkout and image references. A public endpoint failure after the restart needs investigation. To roll back manually, select the previous tag when dispatching Deploy. Images are immutable and
 every build is tagged with its version, its `major.minor`, and its full commit
 SHA, so a rollback is a redeploy rather than a rebuild.
 
@@ -185,20 +183,13 @@ rollback.
 ## Running multiple replicas (Phase 7)
 
 The API is safe to run as several workers or replicas behind a load balancer.
-Three pieces of shared state make that true, and all three need **the same
+Two pieces of shared state make that true, and both need **the same
 Redis** across every replica — not one per pod:
 
 | Concern | Mechanism | Behaviour without Redis |
 |---|---|---|
 | Rate limiting | `ratelimit:*` counters | Fails **open** — traffic allowed, unlimited |
 | Shared cache | `cache:*` entries | Fails **open** — recomputes, no error |
-| Scheduled training | `leader:*` lock | Fails **closed** — no replica trains |
-
-The directions differ on purpose. The cache and limiter degrade toward *doing
-the work*, because refusing traffic is worse than not limiting it. The leader
-lock degrades toward *not* doing the work, because a delayed training round
-costs nothing while every replica assuming leadership is the stampede the lock
-exists to prevent.
 
 Each is guarded by a circuit breaker, so a Redis outage costs one slow call per
 30s cooldown rather than a connection timeout on every request.
@@ -209,27 +200,20 @@ Relevant settings:
 RATE_LIMIT_ENABLED=true              # per-user/IP request budgets
 RATE_LIMIT_AGENT_PER_MINUTE=20       # the one that protects model spend
 CACHE_ENABLED=true                   # shared tier behind in-process caches
-RECALIBRATION_TRAINING_ENABLED=true  # safe on every replica; only one trains
 ```
 
-**Not included:** no load balancer, ingress, or autoscaling configuration ships
-with this repo, and the compose file describes a single-instance topology. What
-Phase 7 delivered is the *application-level* safety that makes scaling out
-correct — the infrastructure to actually do it is still yours to write.
+**Kubernetes:** `deploy/helm/nexus` deploys the API, job workers, model
+gateway and web client, with a per-revision migration Job, an optional
+Ingress, and KEDA scaling of workers on queued jobs (zero when idle). See
+[its README](../deploy/helm/nexus/README.md) for values, the kind walkthrough
+and measured scaling. The compose files remain the single-host topology.
 
-Sticky sessions are not required. The only long-lived connections are the SSE
-agent stream and the workspace WebSocket, both of which reconnect cleanly.
+Sticky sessions are not required. The only long-lived connection is the SSE
+agent stream, which reconnects cleanly.
 
 ## Observability
 
-- **Metrics**: API exposes `/metrics` (Prometheus format) with requests/s, p95
-  latency, and in-flight requests. Point an existing Prometheus at it — no
-  scraper or dashboard ships in this repo. A bundled Prometheus + Grafana pair
-  was removed on 2026-08-06: two containers and a provisioned dashboard is a
-  lot of moving parts to carry pre-launch when the endpoint is standard and
-  every host already has somewhere to send it. Set `METRICS_TOKEN` and the
-  scraper must send `Authorization: Bearer <token>` — required once the API
-  port is reachable from anywhere the scraper isn't.
+- The API exposes Prometheus counters and histograms at `/metrics`. Configure METRICS_TOKEN and send it as a bearer token. See [operations](OPERATIONS.md) for the optional monitoring overlay and alert rules.
 - **Tracing**: OpenTelemetry export is opt-in — set `ENABLE_OTEL=true` and
   `OTEL_EXPORTER_OTLP_ENDPOINT` to an OTLP collector.
 - **Logs**: structured JSON in production, pretty console in development. Every
@@ -243,13 +227,23 @@ agent stream and the workspace WebSocket, both of which reconnect cleanly.
   `Referrer-Policy`, and a locked-down `Permissions-Policy`
   (`SecurityHeadersMiddleware`).
 - **JWT_SECRET must be at least 32 characters** — the app refuses to start
-  otherwise, and refuses the placeholder value from `.env.example` even at
-  32+ characters.
-- **Refresh tokens are revocable.** `POST /auth/logout` denylists the
-  supplied refresh token in Redis (TTL matches the token's remaining life);
-  a revoked token is rejected by `POST /auth/refresh`. Fails open like the
-  rate limiter and cache — a Redis outage does not lock users out, it just
-  narrows the window in which a revoked-but-unexpired token would still work.
+  otherwise. With `ENV=staging` or `ENV=production` it also refuses any secret
+  this repository publishes: the `.env.example` value, anything containing
+  `change-me`, `dev-only`, `insecure` or `not-for-production`, and strings with
+  fewer than 10 distinct characters (`is_placeholder_secret()` in
+  `app/core/config.py`). `docker-compose.prod.yml` sets `ENV=production` for the
+  API, and `scripts/bootstrap.sh` writes a random secret into a new `.env`.
+  Generate one with `python -c 'import secrets; print(secrets.token_urlsafe(48))'`.
+- **Refresh tokens rotate and are single-use.** `POST /auth/refresh` consumes
+  the presented token with one atomic Redis `SET NX` and issues a new pair in
+  the same session family. A repeat within 30 seconds (two tabs refreshing at
+  once) is refused but leaves the session alone. A later replay of a used
+  token revokes the whole family, which signs out both the attacker and the
+  user and is audited as `auth.token.reuse_detected`. `POST /auth/logout`
+  revokes the presented token and its family. TTLs match the token or session
+  lifetime. All of this fails open like the rate limiter and cache: a Redis
+  outage does not lock users out, it only suspends reuse detection and
+  revocation while Redis is down.
 - **Security-relevant actions are audited.** User registration, login,
   logout, token refresh, and workspace create/update/delete/membership/role
   changes each write an append-only row to `audit_log` (migration `0012`),

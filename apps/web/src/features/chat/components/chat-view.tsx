@@ -2,9 +2,15 @@
 
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MessageSquarePlus } from "lucide-react";
+import {
+  ArrowUpRight,
+  BookOpen,
+  FileSearch,
+  ListChecks,
+  MessageSquarePlus,
+  PenLine,
+} from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 
 import { NexusMark } from "@/components/brand/nexus-logo";
 import { ChunkInspector } from "@/components/shared/chunk-inspector";
@@ -20,14 +26,86 @@ import { useShortcut } from "@/hooks/use-shortcut";
 import { useChatStore } from "@/store/chat-store";
 
 const SUGGESTIONS = [
-  "Summarize the latest research on multi-agent memory systems",
-  "Explain retrieval-augmented generation to a product manager",
-  "Draft a research plan for evaluating agent reasoning",
-  "What do you remember about me?",
+  {
+    icon: FileSearch,
+    title: "Compare sources",
+    prompt:
+      "Compare the evidence in my documents and flag any conflicting claims.",
+    color: "text-violet-400",
+  },
+  {
+    icon: BookOpen,
+    title: "Explain a concept",
+    prompt: "Explain retrieval-augmented generation with an example.",
+    color: "text-sky-400",
+  },
+  {
+    icon: PenLine,
+    title: "Plan a study",
+    prompt: "Design a study to test how retrieval quality affects AI answers.",
+    color: "text-emerald-400",
+  },
+  {
+    icon: ListChecks,
+    title: "Check the evidence",
+    prompt: "Which passages in my documents support the main conclusion?",
+    color: "text-amber-400",
+  },
 ];
 
+function ResearchMark() {
+  return (
+    <div aria-hidden className="relative grid h-28 w-full place-items-center">
+      <svg
+        viewBox="0 0 420 120"
+        className="absolute h-full max-w-full text-primary"
+        fill="none"
+      >
+        <defs>
+          <linearGradient id="nx-orbit" x2="1" y2="0">
+            <stop stopColor="currentColor" stopOpacity="0" />
+            <stop offset=".32" stopColor="currentColor" />
+            <stop offset=".68" stopColor="#38bdf8" />
+            <stop offset="1" stopColor="#38bdf8" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {[-1, 1].map((side) => (
+          <g key={side} transform={`translate(210 60) scale(${side} 1)`}>
+            {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+              <path
+                key={i}
+                d={`M-210 ${i * 3 - 12} C-128 ${i * 9 - 36} -119 ${65 - i * 14} -43 ${i * 3 - 12}`}
+                stroke="url(#nx-orbit)"
+                opacity={0.25 + i * 0.045}
+              />
+            ))}
+            <circle
+              cx="-97"
+              cy={side * 13}
+              r="2.5"
+              fill={side === 1 ? "#a78bfa" : "#38bdf8"}
+            />
+          </g>
+        ))}
+        <circle cx="210" cy="60" r="43" stroke="url(#nx-orbit)" opacity=".8" />
+        <circle
+          cx="210"
+          cy="60"
+          r="51"
+          stroke="url(#nx-orbit)"
+          strokeDasharray="2 5"
+          opacity=".45"
+        />
+      </svg>
+      <NexusMark
+        className="h-12 w-12 drop-shadow-[0_0_22px_rgba(139,92,246,0.65)]"
+        gradientId="nx-hero"
+      />
+    </div>
+  );
+}
+
 export function ChatView({ sessionId }: { sessionId?: string }) {
-  const router = useRouter();
   const { send, regenerate, stop } = useAgentStream();
   const isStreaming = useChatStore((s) => s.isStreaming);
   const [inspecting, setInspecting] = useState<{
@@ -35,7 +113,12 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
     chunkId?: string;
   } | null>(null);
 
-  const { data: session, isLoading } = useQuery({
+  const {
+    data: session,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
     queryKey: qk.session(sessionId ?? "none"),
     queryFn: () => sessionRepo.get(sessionId!).then((s) => s ?? null),
     enabled: !!sessionId,
@@ -57,22 +140,40 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
   }, [regenerate, sessionId]);
 
   // Citation / source card click: documents open the chunk inspector,
-  // web references open in a new tab, memories jump to the dashboard.
-  const handleOpenSource = useCallback(
-    (source: SourceRef) => {
-      if (source.document_id) {
-        setInspecting({
-          documentId: source.document_id,
-          chunkId: source.chunk_id,
-        });
-      } else if (source.url) {
-        window.open(source.url, "_blank", "noopener,noreferrer");
-      } else if (source.kind === "memory") {
-        router.push("/memory");
-      }
-    },
-    [router],
-  );
+  // web references open in a new tab.
+  const handleOpenSource = useCallback((source: SourceRef) => {
+    if (source.document_id) {
+      setInspecting({
+        documentId: source.document_id,
+        chunkId: source.chunk_id,
+      });
+    } else if (source.url) {
+      window.open(source.url, "_blank", "noopener,noreferrer");
+    }
+  }, []);
+
+  if (sessionId && isLoading) {
+    return (
+      <div
+        role="status"
+        className="grid h-full place-items-center text-sm text-muted-foreground"
+      >
+        Loading conversation…
+      </div>
+    );
+  }
+  if (sessionId && isError && !session) {
+    return (
+      <div className="grid h-full place-items-center">
+        <EmptyState
+          icon={MessageSquarePlus}
+          title="Couldn't load this conversation"
+          description="Check your connection and try again."
+          action={<Button onClick={() => void refetch()}>Retry</Button>}
+        />
+      </div>
+    );
+  }
 
   // Session id present but nothing stored under it — stale or foreign link.
   if (sessionId && !isLoading && session === null) {
@@ -81,7 +182,7 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
         <EmptyState
           icon={MessageSquarePlus}
           title="Conversation not found"
-          description="It may have been deleted on this device. Conversations are stored locally for now."
+          description="It may have been deleted or shared with a different account."
           action={
             <Button variant="gradient" size="sm" asChild>
               <Link href="/chat">Start a new chat</Link>
@@ -107,26 +208,39 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
           />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-glow">
-          <div className="mx-auto w-full max-w-2xl px-4 py-8">
-            <div className="flex flex-col items-center gap-3 text-center">
-              <NexusMark className="h-12 w-12" gradientId="nx-hero" />
-              <h2 className="font-display text-2xl font-semibold tracking-tight">
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-glow">
+          <div className="mx-auto my-auto w-full max-w-3xl py-6 sm:py-10">
+            <div className="mb-7 px-5 text-center">
+              <ResearchMark />
+              <h2 className="mt-3 font-display text-[28px] font-semibold leading-tight tracking-[-0.04em] sm:text-[38px]">
                 How can Nexus help today?
               </h2>
-              <p className="max-w-md text-[13px] text-muted-foreground">
-                Queries are routed to the best agent, grounded in your
-                knowledge base, with your memories as context.
+              <p className="mx-auto mt-3 max-w-xl text-sm leading-6 text-muted-foreground">
+                Ask about your documents and check the evidence behind each
+                claim.
               </p>
             </div>
-            <div className="mt-8 grid gap-2 sm:grid-cols-2">
-              {SUGGESTIONS.map((suggestion) => (
+            <Composer
+              isStreaming={isStreaming}
+              onSend={handleSend}
+              onStop={stop}
+            />
+            <div className="mx-auto mt-3 grid grid-cols-2 gap-2 px-4 sm:grid-cols-4">
+              {SUGGESTIONS.map(({ icon: Icon, title, prompt, color }) => (
                 <button
-                  key={suggestion}
-                  onClick={() => handleSend(suggestion)}
-                  className="rounded-lg border bg-surface/60 px-3.5 py-3 text-left text-[13px] leading-snug text-muted-foreground transition-all duration-150 hover:border-primary/40 hover:bg-surface hover:text-foreground"
+                  key={title}
+                  disabled={isStreaming}
+                  onClick={() => handleSend(prompt)}
+                  className="group rounded-xl border bg-surface/50 p-3.5 text-left transition-colors hover:border-primary/50 hover:bg-surface focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {suggestion}
+                  <div className="mb-3 flex items-center justify-between">
+                    <Icon className={`h-[18px] w-[18px] ${color}`} />
+                    <ArrowUpRight className="h-4 w-4 text-muted-foreground/60 transition-colors group-hover:text-foreground" />
+                  </div>
+                  <span className="block text-[13px] font-medium">{title}</span>
+                  <span className="mt-1 hidden text-xs leading-5 text-muted-foreground sm:block">
+                    {prompt}
+                  </span>
                 </button>
               ))}
             </div>
@@ -134,13 +248,9 @@ export function ChatView({ sessionId }: { sessionId?: string }) {
         </div>
       )}
 
-      <div className="shrink-0">
-        <Composer
-          isStreaming={isStreaming}
-          onSend={handleSend}
-          onStop={stop}
-        />
-      </div>
+      {hasContent && (
+        <Composer isStreaming={isStreaming} onSend={handleSend} onStop={stop} />
+      )}
 
       <ChunkInspector
         documentId={inspecting?.documentId ?? null}

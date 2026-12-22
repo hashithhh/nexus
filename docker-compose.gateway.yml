@@ -1,0 +1,64 @@
+# Model gateway overlay: the API sends completions to apps/gateway, which
+# queues, health-checks and fails over between Ollama and llama.cpp.
+#
+#   LLAMACPP_MODEL_FILE=/path/to/model.gguf \
+#   docker compose -f docker-compose.yml -f docker-compose.gateway.yml up --build
+#
+# Ollama runs as a container here (pull a model into it once with
+# `docker compose ... exec ollama ollama pull qwen3:4b-instruct-2507-q4_K_M`).
+# An Ollama model blob is itself a GGUF file, so LLAMACPP_MODEL_FILE may point
+# at one to serve the same weights from both backends. Override
+# GATEWAY_BACKENDS in .env to use other servers; see apps/gateway/README.md.
+services:
+  api:
+    environment:
+      LLM_PROVIDER: gateway
+      GATEWAY_URL: http://gateway:8080
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
+      DEFAULT_LLM_MODEL: ${GATEWAY_MODEL:-default}
+    depends_on:
+      gateway: { condition: service_healthy }
+
+  gateway:
+    image: ${GATEWAY_IMAGE:-nexus-gateway:local}
+    build:
+      context: .
+      dockerfile: apps/gateway/Dockerfile
+    restart: unless-stopped
+    environment:
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
+      GATEWAY_ROUTING: ${GATEWAY_ROUTING:-least_latency}
+      GATEWAY_QUEUE_TIMEOUT_SECONDS: ${GATEWAY_QUEUE_TIMEOUT_SECONDS:-30}
+      GATEWAY_BACKENDS: >-
+        ${GATEWAY_BACKENDS:-[{"name":"ollama","kind":"ollama","url":"http://ollama:11434","model":"qwen3:4b-instruct-2507-q4_K_M","aliases":["default"],"max_concurrency":1,"max_queue":6,"priority":0},{"name":"llamacpp","kind":"llamacpp","url":"http://llamacpp:8080","model":"local","aliases":["default"],"max_concurrency":1,"max_queue":6,"priority":1}]}
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:${GATEWAY_PORT:-8080}:8080"
+    networks: [research-net]
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    networks: [research-net]
+
+  llamacpp:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    restart: unless-stopped
+    command:
+      - -m
+      - /models/model.gguf
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - -c
+      - "${LLAMACPP_CONTEXT:-4096}"
+      - --alias
+      - local
+    volumes:
+      - ${LLAMACPP_MODEL_FILE:?set LLAMACPP_MODEL_FILE to a .gguf file}:/models/model.gguf:ro
+    networks: [research-net]
+
+volumes:
+  ollama-models:

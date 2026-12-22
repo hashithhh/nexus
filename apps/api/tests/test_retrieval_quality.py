@@ -1,12 +1,11 @@
 """Regression tests for source routing, hybrid retrieval, grounding, chunking.
 
 Covers the production-audit fixes:
-- query → source routing (documents-only vs memories-only vs both)
+- query → source routing (documents-only vs general)
 - Reciprocal Rank Fusion math
 - lexical reranker ordering
 - grounded prompt building (refusal line, hygiene rules, no label leaks)
 - structure-aware chunking (sections, overlap, bullet integrity)
-- memories list accepts the frontend's limit=200
 """
 
 from __future__ import annotations
@@ -16,12 +15,12 @@ from itertools import pairwise
 
 import pytest
 
-from app.memory.retrieval_fusion import (
+from app.rag.chunking.recursive import RecursiveTextChunker
+from app.rag.retrieval.context import (
     _rrf_merge,
     build_grounded_prompt,
     route_query_sources,
 )
-from app.rag.chunking.recursive import RecursiveTextChunker
 from app.rag.retrieval.reranker import LexicalReranker
 
 # ---------------------------------------------------------------- routing
@@ -50,16 +49,12 @@ def test_document_queries_route_to_documents_only(query: str) -> None:
         "Tell me what you know about me",
     ],
 )
-def test_memory_queries_route_to_memories_only(query: str) -> None:
-    assert route_query_sources(query) == "memories"
+def test_personal_queries_route_to_both(query: str) -> None:
+    assert route_query_sources(query) == "both"
 
 
 def test_neutral_query_routes_to_both() -> None:
     assert route_query_sources("Explain retrieval-augmented generation") == "both"
-
-
-def test_explicit_cross_source_query_routes_to_both() -> None:
-    assert route_query_sources("Compare my preferences with what the document recommends") == "both"
 
 
 # ---------------------------------------------------------------- RRF
@@ -110,7 +105,7 @@ def test_document_prompt_with_empty_context_forces_refusal() -> None:
 
 
 def test_all_prompts_forbid_internal_labels() -> None:
-    for route in ("documents", "memories", "both"):
+    for route in ("documents", "both"):
         prompt = build_grounded_prompt("q", "some context", route)
         assert "Never mention or quote the context sections" in prompt
         assert "synthesizing" in prompt
@@ -124,7 +119,7 @@ def test_empty_context_non_document_answers_from_general_knowledge() -> None:
     is most likely, since the model has nothing to anchor to. It now carries
     the hygiene rules and an explicit instruction to cite nothing.
     """
-    for route in ("both", "memories"):
+    for route in ("both",):
         prompt = build_grounded_prompt("hello", "", route)
         assert "hello" in prompt
         assert "general knowledge" in prompt
@@ -182,22 +177,3 @@ def test_markdown_headers_are_preserved_at_chunk_start() -> None:
     sections = {c.metadata.get("section") for c in chunks}
     assert "Overview" in sections
     assert "Details" in sections
-
-
-# ---------------------------------------------------------------- memories API
-
-
-@pytest.mark.asyncio
-async def test_memories_list_accepts_frontend_page_size(client) -> None:
-    register = await client.post(
-        "/api/v1/auth/register",
-        json={
-            "email": "retrieval.tester@example.com",
-            "password": "SuperSecret-123",
-            "full_name": "Retrieval Tester",
-        },
-    )
-    assert register.status_code == 201, register.text
-    headers = {"Authorization": f"Bearer {register.json()['access_token']}"}
-    response = await client.get("/api/v1/memories?limit=200", headers=headers)
-    assert response.status_code == 200

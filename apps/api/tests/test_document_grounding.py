@@ -31,9 +31,9 @@ import uuid
 
 import pytest
 
-from app.memory.retrieval_fusion import (
-    CrossSourceContextFusion,
+from app.rag.retrieval.context import (
     DocumentChunkRetriever,
+    DocumentContextBuilder,
     UnifiedSearchResult,
     _content_tokens,
     _keyword_overlap,
@@ -125,14 +125,13 @@ def test_the_document_block_is_not_truncated_mid_chunk() -> None:
         document_title="handbook.pdf",
     )
 
-    context = CrossSourceContextFusion().build("q", memories=[], chunks=[long_chunk])
+    context = DocumentContextBuilder().build([long_chunk])
 
     assert "PAROLE_TOKEN" in context, "the answer sat past character 200 and was cut"
 
 
-def test_documents_get_the_whole_budget_when_there_are_no_memories() -> None:
-    """Document-scoped queries retrieve no memories, so the memory share was
-    reserved out of a budget nothing could spend it on."""
+def test_documents_get_the_whole_budget() -> None:
+    """Document excerpts may use the entire context budget."""
     chunk = UnifiedSearchResult(
         source="document",
         content="C" * 4000,
@@ -141,11 +140,9 @@ def test_documents_get_the_whole_budget_when_there_are_no_memories() -> None:
         hybrid_score=0.9,
         document_title="handbook.pdf",
     )
-    fusion = CrossSourceContextFusion(token_budget=600)
+    context = DocumentContextBuilder(token_budget=600).build([chunk])
 
-    context = fusion.build("q", memories=[], chunks=[chunk])
-
-    # 600 tokens * 4 chars, versus the 40% document share it used to get.
+    # 600 tokens * 4 chars.
     assert len(context) > 600 * 4 * 0.5
 
 
@@ -159,7 +156,7 @@ def test_a_both_route_answer_over_documents_still_demands_a_citation() -> None:
     received document text and no instruction to attribute it.
     """
     context = (
-        f"{CrossSourceContextFusion._HEADER_DOCUMENTS}\nFrom handbook.pdf:\n  - Leave is 20 days."
+        f"{DocumentContextBuilder._HEADER_DOCUMENTS}\nFrom handbook.pdf:\n  - Leave is 20 days."
     )
 
     prompt = build_grounded_prompt("how much leave do i get", context, route="both")
@@ -168,8 +165,8 @@ def test_a_both_route_answer_over_documents_still_demands_a_citation() -> None:
 
 
 def test_a_both_route_answer_without_documents_demands_no_citation() -> None:
-    """The inverse must hold, or every memory answer grows a fake source line."""
-    context = "### User Memory (long-term knowledge about this user)\n- User likes Python"
+    """Citation follows the evidence: context without document text gets no Source rule."""
+    context = "### Cross-Source Reasoning & Synthesis Instructions\n- Topic overlap only"
 
     prompt = build_grounded_prompt("what do i like", context, route="both")
 
@@ -248,3 +245,22 @@ async def test_search_documents_does_not_cross_user_boundaries(db_session) -> No
 
     assert results, "sanity: the caller's own document should match"
     assert {r.filename for r in results} == {"mine.txt"}
+
+
+def test_attribution_and_citations_only_see_rendered_excerpts():
+    chunks = [
+        UnifiedSearchResult(
+            source="document",
+            content=text,
+            vector_score=0.8,
+            keyword_score=0.7,
+            hybrid_score=0.8,
+            document_title="source.txt",
+        )
+        for text in ("evidence " * 200, "omitted material")
+    ]
+    context, evidence = DocumentContextBuilder(token_budget=60).build_with_evidence(chunks)
+    assert len(evidence) == 1
+    assert evidence[0].content in context
+    assert len(evidence[0].content) < len(chunks[0].content)
+    assert "omitted material" not in context

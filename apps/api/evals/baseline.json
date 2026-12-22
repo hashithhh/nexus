@@ -1,0 +1,13 @@
+{
+  "offline": {
+    "answer_claims_supported": 1.0,
+    "answer_fact_recall": 0.9286,
+    "answerable_refused": 0.0,
+    "number_swaps_flagged": 1.0,
+    "off_topic_claims_flagged": 0.9286,
+    "retrieval_hit_rate": 1.0,
+    "retrieval_mrr": 1.0,
+    "true_claims_accepted": 1.0,
+    "unanswerable_refused": 0.4
+  }
+}

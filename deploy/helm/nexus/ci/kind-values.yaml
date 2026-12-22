@@ -1,0 +1,33 @@
+# Throwaway values for helm template in CI and a local kind cluster.
+images:
+  api: {repository: nexus-api, tag: dev}
+  web: {repository: nexus-web, tag: dev}
+  gateway: {repository: nexus-gateway, tag: dev}
+global:
+  imagePullPolicy: Never
+config:
+  ENV: development
+  EMBEDDING_PROVIDER: local
+  CORS_ORIGINS: http://localhost:3000
+secrets:
+  jwtSecret: kind-only-secret-not-for-production-use-32
+api:
+  replicas: 1
+web:
+  enabled: false
+dev:
+  postgres: {enabled: true}
+  redis: {enabled: true}
+worker:
+  keda:
+    minReplicas: 0
+    maxReplicas: 4
+    jobsPerWorker: 1
+    cooldownPeriod: 30
+gateway:
+  backends:
+    - name: host-ollama
+      kind: ollama
+      url: http://host.docker.internal:11434
+      model: qwen3:4b-instruct-2507-q4_K_M
+      aliases: [default]

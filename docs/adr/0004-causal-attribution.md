@@ -1,7 +1,9 @@
 # ADR-0004: Causal attribution and self-recalibrating retrieval
 
 Date: 2026-08-03
-Status: Accepted
+Status: Accepted in part. The learned ranking (sections 4–7) was removed on
+2026-12-19 after it showed no measured gain; see ROADMAP "Focus on document
+evidence". Claim-level attribution remains.
 
 ## Context
 

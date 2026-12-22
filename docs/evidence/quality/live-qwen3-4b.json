@@ -1,0 +1,398 @@
+{
+  "metrics": {
+    "retrieval_hit_rate": 1.0,
+    "retrieval_mrr": 1.0,
+    "answer_fact_recall": 1.0,
+    "answer_claims_supported": 1.0,
+    "answerable_refused": 0.0,
+    "unanswerable_refused": 1.0,
+    "true_claims_accepted": 1.0,
+    "off_topic_claims_flagged": 0.9286,
+    "number_swaps_flagged": 1.0
+  },
+  "cases": [
+    {
+      "id": "zephyr-efficiency",
+      "kind": "answerable",
+      "question": "What efficiency did the south field trial measure in my Zephyr report?",
+      "answer": "The south field trial measured solar panel efficiency at 24 percent. Source: zephyr.txt",
+      "refused": false,
+      "seconds": 6.087,
+      "retrieved": [
+        "zephyr.txt",
+        "orchid.txt",
+        "kestrel.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "zephyr-panels",
+      "kind": "answerable",
+      "question": "How many panels did the Zephyr team test, according to my document?",
+      "answer": "The Zephyr team tested 36 panels.  \nSource: zephyr.txt",
+      "refused": false,
+      "seconds": 1.445,
+      "retrieved": [
+        "zephyr.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "zephyr-previous",
+      "kind": "answerable",
+      "question": "What did the previous Zephyr trial measure, per the report?",
+      "answer": "The previous Zephyr trial measured solar panel efficiency at 19 percent under the same conditions. Source: zephyr.txt",
+      "refused": false,
+      "seconds": 1.727,
+      "retrieved": [
+        "zephyr.txt",
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "kittiwake-drydock",
+      "kind": "answerable",
+      "question": "According to the maintenance log, when was the ferry Kittiwake dry-docked?",
+      "answer": "The ferry Kittiwake was dry-docked on 3 March. Source: kittiwake.txt",
+      "refused": false,
+      "seconds": 1.54,
+      "retrieved": [
+        "kittiwake.txt",
+        "kestrel.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "kittiwake-propeller",
+      "kind": "answerable",
+      "question": "Which propeller on the Kittiwake was replaced and why, according to the log?",
+      "answer": "The port propeller on the Kittiwake was replaced because inspectors found a cracked blade. Source: kittiwake.txt",
+      "refused": false,
+      "seconds": 2.007,
+      "retrieved": [
+        "kittiwake.txt",
+        "kestrel.txt",
+        "orchid.txt",
+        "zephyr.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true
+      }
+    },
+    {
+      "id": "kittiwake-hours",
+      "kind": "answerable",
+      "question": "What were the Kittiwake's engine hours at inspection in the maintenance log?",
+      "answer": "The Kittiwake's engine hours at inspection in the maintenance log were 18,240. Source: kittiwake.txt",
+      "refused": false,
+      "seconds": 1.843,
+      "retrieved": [
+        "kittiwake.txt",
+        "orchid.txt",
+        "zephyr.txt",
+        "kestrel.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "kestrel-duration",
+      "kind": "answerable",
+      "question": "How long did the Kestrel API return errors, according to the incident review?",
+      "answer": "The Kestrel API returned errors for 47 minutes according to the incident review. Source: kestrel.txt",
+      "refused": false,
+      "seconds": 1.484,
+      "retrieved": [
+        "kestrel.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "kestrel-cause",
+      "kind": "answerable",
+      "question": "What caused the Kestrel API incident described in my document?",
+      "answer": "The Kestrel API incident was caused by an expired TLS certificate on the internal load balancer. Source: kestrel.txt",
+      "refused": false,
+      "seconds": 1.689,
+      "retrieved": [
+        "kestrel.txt",
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true
+      }
+    },
+    {
+      "id": "kestrel-failed",
+      "kind": "answerable",
+      "question": "What share of Kestrel requests failed during the incident window, per the review?",
+      "answer": "About 12 percent of requests failed during the incident window. Source: kestrel.txt",
+      "refused": false,
+      "seconds": 1.622,
+      "retrieved": [
+        "kestrel.txt",
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "orchid-supervised",
+      "kind": "answerable",
+      "question": "How many days of supervised shifts do new Orchid Clinic staff complete, according to the policy?",
+      "answer": "New staff complete 3 days of supervised shifts before working alone. Source: orchid.txt",
+      "refused": false,
+      "seconds": 1.663,
+      "retrieved": [
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "orchid-training",
+      "kind": "answerable",
+      "question": "How long does records system training take under the Orchid onboarding policy?",
+      "answer": "The records system training takes 4 hours under the Orchid onboarding policy. Source: orchid.txt",
+      "refused": false,
+      "seconds": 1.415,
+      "retrieved": [
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "basalt-pallets",
+      "kind": "answerable",
+      "question": "How many pallets did the Basalt inventory audit count, according to my document?",
+      "answer": "The Basalt inventory audit counted 8,412 pallets. Source: basalt.txt",
+      "refused": false,
+      "seconds": 1.38,
+      "retrieved": [
+        "basalt.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "basalt-aisle",
+      "kind": "answerable",
+      "question": "Which aisle had the highest discrepancy rate in the Basalt audit document?",
+      "answer": "Aisle D had the highest discrepancy rate in the Basalt audit. Source: basalt.txt",
+      "refused": false,
+      "seconds": 1.457,
+      "retrieved": [
+        "basalt.txt",
+        "orchid.txt",
+        "kestrel.txt",
+        "kittiwake.txt",
+        "zephyr.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": false,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "basalt-damaged",
+      "kind": "answerable",
+      "question": "What value of damaged stock did the Basalt audit report?",
+      "answer": "The Basalt warehouse inventory audit reported that damaged stock was valued at 14,900 euros.  \nSource: basalt.txt",
+      "refused": false,
+      "seconds": 1.399,
+      "retrieved": [
+        "basalt.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": true,
+      "claims": 1,
+      "claims_supported": 1,
+      "checker": {
+        "true_accepted": true,
+        "off_topic_flagged": true,
+        "number_swap_flagged": true
+      }
+    },
+    {
+      "id": "zephyr-north",
+      "kind": "unanswerable",
+      "question": "What efficiency did the north field trial measure in my Zephyr report?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 1.217,
+      "retrieved": [
+        "zephyr.txt",
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "kittiwake-captain",
+      "kind": "unanswerable",
+      "question": "Who captained the ferry Kittiwake, according to the maintenance log?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 1.503,
+      "retrieved": [
+        "kittiwake.txt",
+        "orchid.txt",
+        "kestrel.txt",
+        "zephyr.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "kestrel-revenue",
+      "kind": "unanswerable",
+      "question": "How much revenue did the Kestrel incident cost, according to the incident review?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 1.412,
+      "retrieved": [
+        "kestrel.txt",
+        "orchid.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "orchid-salary",
+      "kind": "unanswerable",
+      "question": "What starting salary does the Orchid Clinic onboarding policy give new staff?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 1.42,
+      "retrieved": [
+        "orchid.txt",
+        "kestrel.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    },
+    {
+      "id": "basalt-forklifts",
+      "kind": "unanswerable",
+      "question": "How many forklifts does the Basalt warehouse own, according to the audit document?",
+      "answer": "I cannot find that information in the uploaded sources.",
+      "refused": true,
+      "seconds": 1.409,
+      "retrieved": [
+        "basalt.txt",
+        "kestrel.txt"
+      ],
+      "source_rank": 1,
+      "facts_found": null,
+      "claims": 0,
+      "claims_supported": 0,
+      "checker": {}
+    }
+  ],
+  "mode": "live",
+  "model": "default"
+}

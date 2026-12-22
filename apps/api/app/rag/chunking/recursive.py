@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 # A new section starts at a markdown heading or a short ALL-CAPS line.
 _SECTION_BOUNDARY = re.compile(r"\n(?=#{1,6}\s)|\n(?=[A-Z][A-Z0-9 \t&/\-]{2,59}(?:\n|$))")
@@ -24,7 +25,7 @@ class TextChunk:
     index: int
     start_char: int
     end_char: int
-    metadata: dict = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
     @property
     def token_count(self) -> int:
@@ -43,7 +44,7 @@ class RecursiveTextChunker:
         self.chunk_overlap = chunk_overlap
         self.separators = ["\n\n", "\n", ". ", " ", ""]
 
-    def chunk(self, text: str, metadata: dict | None = None) -> list[TextChunk]:
+    def chunk(self, text: str, metadata: dict[str, Any] | None = None) -> list[TextChunk]:
         clean_text = text.strip()
         if not clean_text:
             return []
@@ -113,7 +114,7 @@ class RecursiveTextChunker:
         return tail
 
     def _make_chunk(
-        self, full_text: str, chunk_text: str, index: int, metadata: dict | None
+        self, full_text: str, chunk_text: str, index: int, metadata: dict[str, Any] | None
     ) -> TextChunk:
         stripped = chunk_text.strip()
         start = full_text.find(stripped)

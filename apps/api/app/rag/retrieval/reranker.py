@@ -1,7 +1,8 @@
 """Rerankers for the retrieval pipeline.
 
-Two implementations behind one interface:
+Three implementations behind one interface:
 
+* OnnxReranker uses the pinned local MiniLM cross-encoder.
 * :class:`CrossEncoderReranker` — scores (query, chunk) pairs with a cross
   encoder (``BAAI/bge-reranker-large`` by default). Requires the optional
   ``sentence-transformers`` package and is enabled via
@@ -18,7 +19,9 @@ from __future__ import annotations
 
 import re
 from itertools import pairwise
-from typing import Any, Protocol
+from pathlib import Path
+from threading import Lock
+from typing import Protocol
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
@@ -70,16 +73,29 @@ class CrossEncoderReranker:
         return [float(s) for s in raw]
 
 
-_cached_reranker: Any = None
+_cached_reranker: Reranker | None = None
+
+
+_load_lock = Lock()
 
 
 def get_reranker() -> Reranker:
+    with _load_lock:
+        return _load()
+
+
+def _load() -> Reranker:
     """Reranker from settings; cross encoder when enabled and importable."""
     global _cached_reranker
     if _cached_reranker is not None:
         return _cached_reranker
 
     settings = get_settings()
+    if settings.rag_reranker_enabled and settings.rag_reranker_model == "minilm-onnx":
+        from app.rag.retrieval.onnx_ranker import OnnxReranker
+
+        _cached_reranker = OnnxReranker(Path(settings.minilm_dir).expanduser() / "ranker")
+        return _cached_reranker
     if settings.rag_reranker_enabled:
         try:
             _cached_reranker = CrossEncoderReranker(settings.rag_reranker_model)

@@ -1,0 +1,14 @@
+# Mount the verified assets produced by apps/api/scripts/fetch_semantic.py.
+services:
+  api:
+    image: ${SEMANTIC_IMAGE:-research-api:semantic}
+    build:
+      args:
+        WITH_SEMANTIC: "true"
+    environment:
+      EMBEDDING_PROVIDER: minilm
+      MINILM_DIR: /models
+      RAG_RERANKER_ENABLED: "true"
+      RAG_RERANKER_MODEL: minilm-onnx
+    volumes:
+      - ${NEXUS_MODEL_DIR:-${HOME}/.cache/nexus/minilm}:/models:ro

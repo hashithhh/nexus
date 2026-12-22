@@ -6,10 +6,12 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer
+from pydantic import ConfigDict, Field, field_serializer
+
+from app.schemas.common import APIModel
 
 
-class ChunkRead(BaseModel):
+class ChunkRead(APIModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -21,7 +23,7 @@ class ChunkRead(BaseModel):
     chunk_metadata: dict[str, Any]
 
 
-class DocumentRead(BaseModel):
+class DocumentRead(APIModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
@@ -32,17 +34,17 @@ class DocumentRead(BaseModel):
     text_preview: str | None
     created_at: datetime
     updated_at: datetime
-    chunks: list[ChunkRead] = []
+    chunks: list[ChunkRead] = Field(default_factory=list)
 
 
-class DocumentUploadResponse(BaseModel):
+class DocumentUploadResponse(APIModel):
     document: DocumentRead
     chunk_count: int
     embedding_model: str
     embedding_dimension: int
 
 
-class DocumentListItem(BaseModel):
+class DocumentListItem(APIModel):
     """Lightweight document row for list views (no chunk bodies)."""
 
     id: uuid.UUID
@@ -64,20 +66,20 @@ class DocumentListItem(BaseModel):
         return value.isoformat()
 
 
-class DocumentListResponse(BaseModel):
+class DocumentListResponse(APIModel):
     items: list[DocumentListItem]
     total: int
     limit: int
     offset: int
 
 
-class DocumentSearchRequest(BaseModel):
+class DocumentSearchRequest(APIModel):
     query: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=5, ge=1, le=50)
     metadata_filter: dict[str, Any] | None = None
 
 
-class DocumentSearchResult(BaseModel):
+class DocumentSearchResult(APIModel):
     document_id: uuid.UUID
     chunk_id: uuid.UUID
     filename: str
@@ -86,6 +88,6 @@ class DocumentSearchResult(BaseModel):
     metadata: dict[str, Any]
 
 
-class DocumentSearchResponse(BaseModel):
+class DocumentSearchResponse(APIModel):
     query: str
     results: list[DocumentSearchResult]

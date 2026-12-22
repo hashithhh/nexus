@@ -17,14 +17,12 @@ from app.api.routers import (
     agents,
     attribution,
     auth,
-    collab,
     documents,
     health,
-    memories,
+    jobs,
     sessions,
-    workspaces,
 )
-from app.attribution.trainer import trainer
+from app.attribution.scheduler import drain_captures
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging, get_logger
@@ -37,6 +35,7 @@ from app.core.security_headers import SecurityHeadersMiddleware
 from app.db.redis import close_redis, get_redis
 from app.db.session import create_database_schema, dispose_engine
 from app.rag.embeddings.service import EmbeddingError, build_embedding_provider
+from app.services.jobs import start_workers, stop_workers
 
 
 @asynccontextmanager
@@ -60,6 +59,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Explicit EMBEDDING_PROVIDER=local is unaffected and does not raise.
     try:
         build_embedding_provider()
+        if settings.rag_reranker_enabled and settings.rag_reranker_model == "minilm-onnx":
+            from app.rag.retrieval.reranker import get_reranker
+
+            get_reranker()
         logger.info("embedding_provider_ready")
     except EmbeddingError as e:
         logger.exception("embedding_provider_misconfigured", error=str(e))
@@ -72,15 +75,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     except Exception as e:
         logger.warning("redis_unavailable_at_startup", error=str(e))
 
-    # Phase 6: periodic recalibration training. Writes weight sets only —
-    # applying them to live ranking is the separate recalibration_enabled flag.
-    trainer.start()
+    start_workers()
 
     try:
         yield
     finally:
         logger.info("shutdown_begin")
-        await trainer.stop()
+        await drain_captures()
+        await stop_workers()
         await close_redis()
         await dispose_engine()
         logger.info("shutdown_complete")
@@ -92,7 +94,7 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
-        description="Multi-Agent AI Research Platform API",
+        description="Document research API with per-claim evidence",
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
@@ -117,12 +119,10 @@ def create_app() -> FastAPI:
     api_router.include_router(auth.router)
     api_router.include_router(agents.router)
     api_router.include_router(documents.router)
-    api_router.include_router(memories.router)
     api_router.include_router(sessions.router)
-    api_router.include_router(workspaces.router)
-    api_router.include_router(collab.router)
     api_router.include_router(attribution.router)
     api_router.include_router(admin.router)
+    api_router.include_router(jobs.router)
     app.include_router(health.router)
     app.include_router(api_router)
 

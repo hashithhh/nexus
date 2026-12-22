@@ -1,0 +1,40 @@
+# Optional local observability. Bind dashboards to loopback only.
+services:
+  api:
+    environment:
+      ENABLE_OTEL: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://traces:4317
+      METRICS_TOKEN: ${METRICS_TOKEN:?set METRICS_TOKEN}
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    networks: [research-net]
+    ports: ["127.0.0.1:19090:9090"]
+    environment:
+      METRICS_TOKEN: ${METRICS_TOKEN:?set METRICS_TOKEN}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        printf '%s' "$$METRICS_TOKEN" >/tmp/metrics-token
+        exec /bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/prometheus --storage.tsdb.retention.time=24h
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+  traces:
+    image: jaegertracing/all-in-one:1.68.0
+    networks: [research-net]
+    ports: ["127.0.0.1:16686:16686"]
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "5000"
+  grafana:
+    image: grafana/grafana:12.1.1
+    networks: [research-net]
+    ports: ["127.0.0.1:13090:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?set GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./infra/monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/dashboards:/var/lib/grafana/dashboards:ro

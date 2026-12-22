@@ -1,110 +1,157 @@
 # Architecture
 
+> Current as of 2026-12-19 · [Operations](OPERATIONS.md) · [Evidence](EVIDENCE.md) · [SSE protocol](SSE_PROTOCOL.md) · [Deployment](DEPLOYMENT.md) · [Helm chart](../deploy/helm/nexus/README.md)
+
+Nexus answers questions about documents you upload and shows, claim by claim,
+which passages support the answer and which claims nothing supports.
+
 ## Goals
-- **Autonomous**: agents plan, delegate, execute, and self-correct over long horizons.
-- **Observable**: every decision, tool call, and token is traceable.
-- **Composable**: agents, memory stores, and retrievers are pluggable.
-- **Enterprise-grade**: auth, RBAC, multi-tenancy, audit, and governance built-in.
+
+- **Checkable answers.** Every claim in an answer carries a support score
+  against the passages retrieved for it, so a reader can see what is grounded
+  and what is not.
+- **Runs on local models.** Answers can come from Ollama or llama.cpp through
+  the model gateway, as well as from OpenAI or Anthropic.
+- **Measured, not asserted.** Retrieval, refusals and the evidence checker are
+  gated in CI; throughput, failover and autoscaling are measured and recorded
+  in [EVIDENCE.md](EVIDENCE.md).
 
 ## Non-goals
 
-Stated here so that scope arguments have somewhere to land:
-
-- **Not a general agent framework competitor.** The differentiator is
-  verifiability, not orchestration breadth. This tree deliberately contains no
-  orchestration framework (see `app/agents/` — provider calls go out over
-  `httpx` directly), no plugin ecosystem, and no visual workflow builder.
-  Breadth of integrations is not a goal; a feature that does not make answers
-  more checkable does not earn its place.
-- **No hosted multi-tenant SaaS in v1.** Every relevant table carries
-  `workspace_id` and workspace membership is RBAC-guarded, but that is
-  scaffolding, not an isolation boundary — see
-  [Tenancy & security model](#tenancy--security-model) for what is and is not
-  enforced today. Running untrusted tenants against a single deployment is out
-  of scope for v1.
+- **Not an agent framework.** One research agent, one retrieval pipeline, and
+  direct provider calls over `httpx`. No LangChain/LangGraph, no plugin
+  system, no workflow builder.
+- **Not multi-tenant.** One deployment serves accounts that are isolated by
+  `owner_id`. There is no team sharing (removed 2026-12-19) and no isolation
+  boundary strong enough for untrusted tenants.
 
 ## System context
 
 ```
-                                 ┌──────────────┐
-                                 │   Operator   │
-                                 └──────┬───────┘
-                                        │ browser
-                          ┌─────────────▼──────────────┐
-                          │      Next.js Web Client     │
-                          │ (dashboard, canvas, explorer)│
-                          └─────────────┬──────────────┘
-                                        │ REST / SSE / WS · JWT
-                          ┌─────────────▼──────────────┐
-                          │        FastAPI Gateway      │
-                          │ auth · users · rbac · audit │
-                          └─────┬──────────┬─────────┬──┘
-            ┌───────────────────┘          │         └────────────────────┐
-            │                              │                              │
-   ┌────────▼─────────┐          ┌─────────▼─────────┐         ┌──────────▼─────────┐
-   │   Agent Runtime   │          │   Research Core   │         │  Evaluation Engine │
-   │ LangGraph + LLMs  │          │  Planner/Tasks    │         │  Metrics & Bench   │
-   └───┬────────┬──────┘          └──────┬────────────┘         └────────────────────┘
-       │        │                        │
-  ┌────▼──┐  ┌──▼────────────────────────▼──────────────────────────────┐
-  │Memory │  │  Memory tier (extract → evolve → rank → fuse, durable)    │
-  └───────┘  └──────────────┬──────────────────────┬─────────────────────┘
-                            │                      │
-                    ┌───────▼───────┐      ┌───────▼───────┐
-                    │  PostgreSQL   │      │     Redis     │
-                    │  + pgvector   │      │  cache tier   │
-                    └───────────────┘      └───────────────┘
+ Browser
+    │ HTTPS · JWT
+    ▼
+ Next.js web client (apps/web)
+ chat · knowledge · activity · settings
+    │ REST + SSE (/api/v1)
+    ▼
+ FastAPI (apps/api) ──────────────────────────────┐
+ auth · sessions · documents · agents ·           │ OpenAI-compatible
+ attribution · jobs · admin                       │ /v1/chat/completions
+    │                    │                        ▼
+    │                    │            Model gateway (apps/gateway)
+    │                    │            queues · health · routing · fallback
+    │                    │                        │
+    │                    │              Ollama    llama.cpp    (or OpenAI /
+    │                    │                                      Anthropic direct)
+    ▼                    ▼
+ PostgreSQL + pgvector   Redis
+ system of record:       cache and rate-limit
+ rows, vectors, jobs     counters only
+    ▲
+    │ claim leased jobs
+ Job workers (python -m app.services.jobs)
+ ingestion · attribution analysis
 ```
 
-## Module boundaries (per phase)
+Only FastAPI and its workers talk to PostgreSQL and Redis. The gateway is
+stateless and never touches either.
 
-| Phase | Module | Responsibility |
-|-------|--------|----------------|
-| 1 | `core` | config, logging, observability, DB engine, security |
-| 1 | `auth` | users, sessions, JWT issuance, password hashing |
-| 2 | `agents` | agent protocol, registry, LangGraph orchestration |
-| 2 | `research` | tasks, plans, message bus |
-| 3 | `memory` | episodic / semantic / procedural / KG memory |
-| 4 | `rag` | ingestion, chunking, embeddings, hybrid retrieval, citations |
-| 5 | `collab` | frontend workspace, agent visualization, sharing, live canvas sync |
-| 6 | `attribution` | causal attribution per claim, learned retrieval recalibration ([ADR-0004](adr/0004-causal-attribution.md)) |
-| 7 | `core`, `integrations` | rate limiting, shared cache, outbound connectors, leader election |
-| 9 | `audit` | append-only record of security-relevant actions |
+## Request path
 
-## Cross-cutting concerns
+1. `POST /api/v1/agents/query/stream` (or the synchronous `/agents/query`)
+   hands the query to `ManagerAgent`, which runs every query on
+   `ResearchAgent`.
+2. `ContextRetriever` (`app/rag/retrieval/context.py`) gathers recent
+   conversation history, then documents: the query is rewritten, searched by
+   vector and BM25, merged with reciprocal rank fusion, optionally reranked,
+   and passed through a confidence gate.
+3. `build_grounded_prompt` builds the prompt. A document-scoped question with
+   nothing retrieved gets a fixed refusal rather than a guess.
+4. `base_agent.resolve_llm_provider()` picks the provider: explicit
+   `LLM_PROVIDER`, else the model-name prefix, else the one configured key.
+   With `LLM_PROVIDER=gateway` every completion goes through the gateway.
+5. Each stage emits an SSE v2 event (`agent_start`, `tool_call`, `tool_result`,
+   `citation`, `agent_finish`, …; see `docs/SSE_PROTOCOL.md`). With
+   `STREAM_REPLAY_SECONDS` set and Redis caching enabled, a completed answer
+   can be recovered after a dropped stream; the default (0) disables this.
+6. After the answer is saved, attribution is scheduled off the request path
+   (below).
 
-- **Configuration**: pydantic-settings, validated at startup; fail-fast on bad config.
-- **Observability**: structured JSON logs, OpenTelemetry traces, Prometheus metrics.
-- **Security**: bcrypt password hashing, JWT access+refresh, RBAC roles, audit log.
-- **Resilience**: retry-with-backoff for I/O, circuit breakers for LLM providers.
-- **Migrations**: Alembic, versioned and reversible.
-- **Off-request-path work**: measurement and learning (attribution capture,
-  causal analysis, recalibration training) run as `asyncio` tasks on their own
-  DB sessions and swallow their own failures. A turn must never get slower, or
-  fail, because of work that only observes it.
+## Background work
+
+| Work | Where it runs | Why there |
+| --- | --- | --- |
+| Queued ingestion (`POST /jobs/ingest`) | Job workers | Large documents should not hold an HTTP request open. |
+| Attribution analysis | Job workers | Scoring every claim against every chunk is the slowest step and only observes the answer. |
+| Attribution capture | `asyncio` task in the API process | Snapshotting the answer and its retrieval is cheap; it then enqueues the analysis job. |
+
+Jobs live in the `jobs` table. A worker claims one with
+`FOR UPDATE SKIP LOCKED`, holds a lease (`job_lease_seconds`), and commits
+the result and the terminal state together. Failures retry with jittered
+backoff up to `job_max_attempts`; a worker that dies loses its lease, and
+another worker reclaims the job. Per-account admission (`admit()`) locks the
+account row `FOR NO KEY UPDATE` and caps outstanding jobs at
+`job_owner_limit`. The lock mode matters: see
+[EVIDENCE.md](EVIDENCE.md#kubernetes-and-keda).
+
+Background work swallows its own failures. A turn must never get slower, or
+fail, because of work that only observes it.
+
+## Modules
+
+| Module | Responsibility |
+| --- | --- |
+| `app/core` | settings (fail fast on bad config), logging, tracing, metrics, security, rate limiting, cache |
+| `app/api/routers` | `auth`, `agents`, `documents`, `sessions`, `attribution`, `jobs`, `admin`, `health` |
+| `app/agents` | `ManagerAgent`, `ResearchAgent`, provider resolution and calls, resilience (deadlines, breakers) |
+| `app/rag` | extraction, section-aware chunking, embeddings, hybrid retrieval, context assembly, optional Lodestone vector backend |
+| `app/attribution` | claim splitting, per-claim support, necessity/sufficiency per chunk ([ADR-0004](adr/0004-causal-attribution.md)) |
+| `app/services/jobs.py` | durable job queue and the worker entry point |
+| `apps/gateway` | model gateway: per-backend admission, health probes, least-expected-latency routing, fallback before the first token |
+| `apps/api/evals` | quality gate over a fixed question set |
+
+## Evidence checking
+
+The claim scorer (`app/attribution/engine.py`) splits an answer into claims and
+scores each against the retrieved passages. Support blends lexical coverage
+(IDF-weighted, so names and figures count most) with embedding similarity.
+It is then scaled by the share of the claim's numbers that appear in the
+passages. A claim is supported when the blend clears
+`attribution_support_threshold` and every number it states appears. For each
+chunk the engine also measures necessity (how much support drops without it)
+and sufficiency (how much it supports alone), so duplicated evidence and
+decorative citations show up as such.
 
 ## Data ownership
 
-- **PostgreSQL** = the system of record, and the only one. Users, workspaces,
-  sessions, documents, chunks, memories, attribution runs — plus every vector,
-  via pgvector (`vector(384)` with an HNSW cosine index).
-- **Redis** = shared embedding cache, rate-limit counters, leader lock.
+- **PostgreSQL** is the system of record, and the only one: users, sessions,
+  messages, documents, chunks, vectors (pgvector `vector(384)` with an HNSW
+  cosine index), attribution runs, jobs and their events, audit records.
+- **Redis** holds the shared embedding cache and rate-limit counters. Losing
+  it costs speed, not data; both fail open behind circuit breakers.
+- **Lodestone** (optional, `VECTOR_BACKEND=lodestone`) mirrors chunk vectors
+  for search. Hits are looked up and filtered in Postgres, and
+  `scripts/sync_lodestone.py` rebuilds it from Postgres.
 
-A single store keeps a retrieved chunk, its embedding, and its causal
-attribution in one transaction and one join. Neo4j and Weaviate were listed
-here and ran in compose until 2026-08-06 without a single line of code ever
-connecting to them — no driver was even declared as a dependency. They were
-removed rather than left as an implied capability.
+## Deployment shapes
 
-## API design
+| Shape | How |
+| --- | --- |
+| Single host | `docker compose up` (web, API, Postgres, Redis) |
+| Local models | add `docker-compose.gateway.yml` (gateway, Ollama, llama.cpp) |
+| TLS | add `docker-compose.prod.yml` (Caddy) |
+| Kubernetes | `deploy/helm/nexus`: API, KEDA-scaled workers (zero when idle), gateway, web, migration Job |
 
-- REST for CRUD + control plane.
-- Server-Sent Events (SSE) for live agent stream.
-- WebSocket for collaborative canvas sync.
-- OpenAPI schema generated; consumed by `packages/api-contracts`.
+## Tenancy and security
 
-## Tenancy & security model
-
-- Single-tenant in Phase 1; multi-tenant `workspace_id` reserved on every table.
-- Every authenticated request carries a JWT; routes are guarded by dependency.
-- Secrets never logged; PII redacted in logs.
+- Every row is scoped by `owner_id`; every authenticated route resolves the
+  current user from a JWT and filters by it. The `workspaces` tables and
+  `workspace_id` columns are an unused scaffold since 2026-12-19.
+- Access tokens are short-lived. Refresh tokens are single-use: each refresh consumes the
+  presented token atomically and issues a new one in the same session family. Replaying a
+  used token after a 30-second grace window revokes the whole family, and logout ends the
+  family too (`app/core/token_revocation.py`).
+- Passwords are bcrypt-hashed. Credential endpoints are rate limited.
+- Security-relevant actions are written to an append-only audit log.
+- Secrets are never logged.

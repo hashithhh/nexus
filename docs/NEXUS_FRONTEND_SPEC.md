@@ -2,6 +2,11 @@
 
 **AI. Memory. Intelligence.**
 
+> **Historical (July 2026 design blueprint).** Memory, team workspaces, live
+> collaboration, the agent graph and the dashboard described here were removed
+> on 2026-12-19. The design system and layout conventions still apply; for what
+> the app does today see [ARCHITECTURE.md](ARCHITECTURE.md) and `apps/web/src`.
+>
 > The definitive design + engineering blueprint for the Nexus web application.
 > Version 1.0 · July 2026 · Owner: Frontend
 > Repo reality: `apps/web` (Next.js App Router, React Query, Zustand already in place). This spec upgrades it into a venture-grade product.

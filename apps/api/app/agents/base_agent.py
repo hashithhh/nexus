@@ -6,25 +6,32 @@ model parameters, HTTP requests to LLM providers, and error handling.
 
 from __future__ import annotations
 
+import asyncio
+import random
 import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
+from opentelemetry import trace
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.breaker import Breaker, breakers
 from app.agents.safety import SafetyVerdict, assess_content
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError
 from app.core.logging import get_logger
-from app.memory.pipeline import MemoryPipeline
+from app.core.observability import PROVIDER_EVENTS
+from app.rag.retrieval.context import ContextRetriever, RetrievalResult, build_grounded_prompt
+from app.services.usage import account, meter
 
 logger = get_logger(__name__)
 
 # Optional SSE v2 event sink: (event_name, payload) -> awaitable.
 EmitFn = Callable[[str, dict[str, Any]], Awaitable[None]]
+RetrievalHook = Callable[[RetrievalResult], Awaitable[None]]
 
 
 class AgentConfigurationError(AppError):
@@ -39,6 +46,38 @@ class AgentLLMCallError(AppError):
 
     status_code = 502
     code = "agent_llm_call_error"
+
+
+class ProviderUnavailable(AgentLLMCallError):
+    pass
+
+
+class AgentProviderBusy(AgentLLMCallError):
+    status_code = 429
+    code = "agent_provider_busy"
+
+
+def _completion_data(response: httpx.Response) -> dict[str, Any]:
+    # Provider bodies can contain prompts or account details. Only propagate
+    # the status and a bounded, actionable message.
+    if response.status_code == 429:
+        raise AgentProviderBusy(
+            "The model provider is rate limiting requests. Please try again later."
+        )
+    if response.status_code in (502, 503, 504):
+        raise ProviderUnavailable("Model service temporarily unavailable.")
+    if response.status_code != 200:
+        raise AgentLLMCallError(f"The model provider returned status {response.status_code}.")
+    data = response.json()
+    if not isinstance(data, dict):
+        raise AgentLLMCallError("The model provider returned an invalid response.")
+    return data
+
+
+def _answer_text(content: object) -> str:
+    if not isinstance(content, str) or not content.strip():
+        raise AgentLLMCallError("The model provider returned no answer. Please try again.")
+    return content
 
 
 class ContentSafetyError(AppError):
@@ -78,7 +117,7 @@ _MODEL_PROVIDER_HINTS = (
 )
 
 
-def resolve_llm_provider(model: str, settings) -> str:
+def resolve_llm_provider(model: str, settings: Settings) -> str:
     """Decide which provider serves ``model``.
 
     Resolution order, most explicit first:
@@ -149,6 +188,8 @@ class BaseAgent:
         self.max_tokens = max_tokens
         # Total tokens for the most recent completion (agents are
         # per-request instances, so this never crosses requests).
+        self.answer_model: str | None = None
+        self.split_usage: tuple[object, object] = (None, None)
         self.last_usage: int | None = None
         # Content-safety verdict for the most recent completion; see
         # ContentSafetyError for the blocked case, which raises instead.
@@ -167,17 +208,15 @@ class BaseAgent:
         max_tokens: int | None = None,
         db: AsyncSession | None = None,
         user_id: uuid.UUID | None = None,
-        memory_pipeline: MemoryPipeline | None = None,
         history: list[dict[str, str]] | None = None,
         emit: EmitFn | None = None,
-        workspace_ids: list[uuid.UUID] | None = None,
+        on_retrieval: RetrievalHook | None = None,
     ) -> AgentRunResult:
         """Run the agent's query against the LLM, managing configurations and failures.
 
-        When a DB session (or pipeline) is provided, the full RAG flow runs:
-        retrieve → rank → fuse → inject before generation, and the exchange is
-        processed back into memory afterwards. When ``emit`` is provided, SSE
-        v2 events are published at each real pipeline stage.
+        When a DB session is provided, the user's documents are retrieved and
+        injected as grounded context before generation. When ``emit`` is
+        provided, SSE v2 events are published at each real pipeline stage.
         """
         selected_model = self.get_model(model)
         temp = temperature if temperature is not None else self.temperature
@@ -192,18 +231,13 @@ class BaseAgent:
                 max_tokens=tokens,
             )
 
-        pipeline: MemoryPipeline | None = None
-        if memory_pipeline is not None:
-            pipeline = memory_pipeline
-            pipeline.llm_caller = agent_llm_caller
-        elif db is not None:
-            pipeline = MemoryPipeline(db, llm_caller=agent_llm_caller)
-
         llm_query = query
-        if pipeline is not None:
-            llm_query = await self._retrieve_context(
-                pipeline, query, user_id, history, emit, workspace_ids
-            )
+        if db is not None:
+            retriever = ContextRetriever(db, llm_caller=agent_llm_caller)
+            retrieval = await self._retrieve_context(retriever, query, user_id, history, emit)
+            llm_query = build_grounded_prompt(query, retrieval.context, retrieval.route)
+            if on_retrieval is not None:
+                await on_retrieval(retrieval)
 
         logger.info(
             "agent_execution_start",
@@ -213,6 +247,8 @@ class BaseAgent:
         )
 
         try:
+            self.last_usage = None
+            self.answer_model = None
             llm_started = time.monotonic()
             response_text = await self._call_llm(
                 query=llm_query,
@@ -220,6 +256,7 @@ class BaseAgent:
                 temperature=temp,
                 max_tokens=tokens,
             )
+            selected_model = self.answer_model or selected_model
             if emit:
                 await emit(
                     "telemetry",
@@ -229,9 +266,8 @@ class BaseAgent:
                         "token_count": self.last_usage,
                     },
                 )
-            # Content safety (Phase 9): checked before the answer is stored to
-            # memory or returned to the caller. Blocked responses never reach
-            # either path — the exception aborts this run.
+            # Content safety (Phase 9): checked before the answer is returned.
+            # A blocked response aborts this run.
             if get_settings().content_safety_enabled:
                 verdict = assess_content(response_text)
                 if verdict.blocked:
@@ -261,8 +297,6 @@ class BaseAgent:
                             "moderation",
                             {"action": "flagged", "categories": verdict.categories},
                         )
-            if pipeline is not None and get_settings().memory_extraction_enabled:
-                await self._store_memories(pipeline, query, response_text, user_id, emit)
             logger.info("agent_execution_success", agent=self.name, model=selected_model)
             return self.format_response(response_text, selected_model)
         except Exception as e:
@@ -271,13 +305,12 @@ class BaseAgent:
 
     async def _retrieve_context(
         self,
-        pipeline: MemoryPipeline,
+        retriever: ContextRetriever,
         query: str,
         user_id: uuid.UUID | None,
         history: list[dict[str, str]] | None,
         emit: EmitFn | None,
-        workspace_ids: list[uuid.UUID] | None = None,
-    ) -> str:
+    ) -> RetrievalResult:
         """Hybrid retrieval with SSE v2 events for every real sub-step."""
         if emit:
             await emit(
@@ -290,9 +323,7 @@ class BaseAgent:
                 },
             )
         started = time.monotonic()
-        retrieval = await pipeline.retrieve_and_fuse(
-            query=query, user_id=user_id, history=history, workspace_ids=workspace_ids
-        )
+        retrieval = await retriever.retrieve(query=query, user_id=user_id, history=history)
         if emit:
             await emit(
                 "tool_result",
@@ -300,10 +331,7 @@ class BaseAgent:
                     "id": "retrieval",
                     "tool": "hybrid_retrieval",
                     "duration_ms": int((time.monotonic() - started) * 1000),
-                    "output": {
-                        "memories": retrieval.memory_count,
-                        "chunks": retrieval.chunk_count,
-                    },
+                    "output": {"chunks": retrieval.chunk_count},
                 },
             )
             for index, chunk in enumerate(retrieval.chunks):
@@ -322,61 +350,7 @@ class BaseAgent:
                         }
                     },
                 )
-            if retrieval.memories:
-                await emit(
-                    "context_update",
-                    {"message": f"Recalled {len(retrieval.memories)} memories"},
-                )
-                for ranked in retrieval.memories[:5]:
-                    await emit(
-                        "source",
-                        {
-                            "source": {
-                                "kind": "memory",
-                                "text": ranked.memory.content[:200],
-                                "score": round(ranked.score, 4),
-                            }
-                        },
-                    )
-        from app.memory.retrieval_fusion import build_grounded_prompt
-
-        return build_grounded_prompt(query, retrieval.context, retrieval.route)
-
-    async def _store_memories(
-        self,
-        pipeline: MemoryPipeline,
-        query: str,
-        response_text: str,
-        user_id: uuid.UUID | None,
-        emit: EmitFn | None,
-    ) -> None:
-        """Memory write path with SSE v2 events around the real extraction."""
-        if emit:
-            await emit(
-                "tool_call",
-                {
-                    "id": "memory-write",
-                    "tool": "memory_write",
-                    "agent_name": self.name,
-                    "input": {},
-                },
-            )
-        started = time.monotonic()
-        interaction = await pipeline.process_interaction(
-            user_message=query,
-            assistant_response=response_text,
-            user_id=user_id,
-        )
-        if emit:
-            await emit(
-                "tool_result",
-                {
-                    "id": "memory-write",
-                    "tool": "memory_write",
-                    "duration_ms": int((time.monotonic() - started) * 1000),
-                    "output": {"stored": interaction.stored_count},
-                },
-            )
+        return retrieval
 
     async def execute(
         self,
@@ -419,6 +393,66 @@ class BaseAgent:
         settings = get_settings()
         provider = resolve_llm_provider(model, settings)
 
+        fallback = (settings.fallback_provider, settings.fallback_model)
+        try:
+            async with asyncio.timeout(float(settings.provider_deadline_seconds)):
+                for attempt in range(2):
+                    breaker = breakers.setdefault(provider, Breaker())
+                    retry = False
+                    if not breaker.enter():
+                        PROVIDER_EVENTS.labels(provider, "open").inc()
+                        error: AgentLLMCallError = AgentProviderBusy(
+                            "Model temporarily unavailable. Please retry later."
+                        )
+                    else:
+                        self.last_usage = None
+                        self.split_usage = (None, None)
+                        current = meter.get()
+                        if current:
+                            current.calls += 1
+                        try:
+                            with trace.get_tracer(__name__).start_as_current_span(
+                                "model.complete", attributes={"provider": provider}
+                            ):
+                                answer = await self._call_provider(
+                                    provider, query, model, temperature, max_tokens
+                                )
+                        except (ProviderUnavailable, AgentProviderBusy) as exc:
+                            breaker.failed()
+                            PROVIDER_EVENTS.labels(provider, "unavailable").inc()
+                            error = exc
+                            retry = isinstance(exc, ProviderUnavailable)
+                        except asyncio.CancelledError:
+                            breaker.probing = False
+                            raise
+                        except Exception:
+                            breaker.probing = False
+                            PROVIDER_EVENTS.labels(provider, "error").inc()
+                            raise
+                        else:
+                            breaker.passed()
+                            PROVIDER_EVENTS.labels(provider, "success").inc()
+                            account(provider, model, *self.split_usage, self.last_usage)
+                            self.answer_model = model
+                            return answer
+                    if attempt:
+                        raise error
+                    if fallback[0] and fallback[1] and fallback[0] != provider:
+                        provider, model = fallback[0], fallback[1]
+                    elif retry:
+                        await asyncio.sleep(random.uniform(0.1, 0.35))
+                    else:
+                        raise error
+        except TimeoutError as exc:
+            breaker.failed()
+            PROVIDER_EVENTS.labels(provider, "timeout").inc()
+            raise AgentLLMCallError("Model deadline exceeded.") from exc
+        raise AgentLLMCallError("Model unavailable.")
+
+    async def _call_provider(
+        self, provider: str, query: str, model: str, temperature: float, max_tokens: int | None
+    ) -> str:
+        settings = get_settings()
         if provider == "anthropic":
             if not settings.anthropic_api_key:
                 raise AgentConfigurationError("Anthropic API key is missing or not configured")
@@ -430,6 +464,31 @@ class BaseAgent:
                 api_key=settings.anthropic_api_key,
             )
 
+        if provider == "gateway":
+            if not settings.gateway_url:
+                raise AgentConfigurationError("GATEWAY_URL is not configured")
+            return await self._call_openai_compatible(
+                query=query,
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens or 2048,
+                api_key=settings.gateway_api_key,
+                url=settings.gateway_url.rstrip("/") + "/v1/chat/completions",
+                trust_env=False,
+            )
+
+        if provider == "ollama":
+            if model != settings.default_llm_model:
+                raise AgentConfigurationError("Select the configured local model.")
+            return await self._call_openai_compatible(
+                query=query,
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens or 2048,
+                api_key="",
+                url="http://127.0.0.1:11434/v1/chat/completions",
+                socket=settings.ollama_socket,
+            )
         api_key = {
             "openai": settings.openai_api_key,
             "groq": settings.groq_api_key,
@@ -459,12 +518,13 @@ class BaseAgent:
         max_tokens: int | None,
         api_key: str,
         url: str,
+        socket: str | None = None,
+        trust_env: bool | None = None,
     ) -> str:
         """Call standard OpenAI / OpenAI-compatible Chat Completions API."""
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        }
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
 
         payload: dict[str, object] = {
             "model": model,
@@ -478,22 +538,23 @@ class BaseAgent:
             payload["max_tokens"] = max_tokens
 
         try:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            transport = httpx.AsyncHTTPTransport(uds=socket) if socket else None
+            async with httpx.AsyncClient(
+                timeout=60.0,
+                transport=transport,
+                trust_env=bool(api_key) if trust_env is None else trust_env,
+            ) as client:
                 response = await client.post(url, headers=headers, json=payload)
-                if response.status_code != 200:
-                    raise AgentLLMCallError(
-                        f"LLM API returned status {response.status_code}: {response.text}",
-                        code="agent_llm_call_error",
-                    )
-                data = response.json()
+                data = _completion_data(response)
                 usage = data.get("usage") or {}
+                self.split_usage = (usage.get("prompt_tokens"), usage.get("completion_tokens"))
                 if isinstance(usage.get("total_tokens"), int):
                     self.last_usage = usage["total_tokens"]
-                return str(data["choices"][0]["message"]["content"])
+                return _answer_text(data["choices"][0]["message"]["content"])
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise AgentLLMCallError("The model provider returned an invalid response.") from exc
         except httpx.HTTPError as e:
-            raise AgentLLMCallError(
-                f"HTTP request to LLM failed: {e}", code="agent_llm_call_error"
-            ) from e
+            raise AgentLLMCallError("Model connection failed.", code="agent_llm_call_error") from e
 
     async def _call_anthropic(
         self,
@@ -527,19 +588,17 @@ class BaseAgent:
                     headers=headers,
                     json=payload,
                 )
-                if response.status_code != 200:
-                    raise AgentLLMCallError(
-                        f"LLM API returned status {response.status_code}: {response.text}",
-                        code="agent_llm_call_error",
-                    )
-                data = response.json()
+                data = _completion_data(response)
                 usage = data.get("usage") or {}
                 input_tokens = usage.get("input_tokens")
                 output_tokens = usage.get("output_tokens")
+                self.split_usage = (input_tokens, output_tokens)
                 if isinstance(input_tokens, int) and isinstance(output_tokens, int):
                     self.last_usage = input_tokens + output_tokens
-                return str(data["content"][0]["text"])
+                return _answer_text(
+                    "".join(block["text"] for block in data["content"] if "text" in block)
+                )
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise AgentLLMCallError("The model provider returned an invalid response.") from exc
         except httpx.HTTPError as e:
-            raise AgentLLMCallError(
-                f"HTTP request to LLM failed: {e}", code="agent_llm_call_error"
-            ) from e
+            raise AgentLLMCallError("Model connection failed.", code="agent_llm_call_error") from e

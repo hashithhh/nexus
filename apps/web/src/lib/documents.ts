@@ -30,7 +30,7 @@ export async function uploadDocument(
   });
 
   if (res.status === 401) {
-    const fresh = await refreshAccessToken();
+    const fresh = await refreshAccessToken(token);
     if (fresh) {
       headers["Authorization"] = `Bearer ${fresh}`;
       res = await fetch(`${API_BASE}/api/v1/documents/upload`, {

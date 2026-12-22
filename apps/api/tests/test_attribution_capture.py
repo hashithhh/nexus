@@ -16,9 +16,9 @@ from sqlalchemy import select
 from app.attribution.capture import AttributionCaptureService
 from app.attribution.scheduler import schedule_capture
 from app.core.config import reset_settings_cache
-from app.memory.pipeline import MemoryPipeline
 from app.models.attribution import AttributionRetrieval
 from app.models.user import User
+from app.rag.retrieval.context import ContextRetriever
 from app.rag.retrieval.service import RetrievalService
 
 
@@ -80,7 +80,7 @@ async def test_capture_stores_pending_run_with_retrieved_chunks(db_session) -> N
     assert top.document_title == "solar.txt"
     assert top.chunk_id is not None
     assert top.document_id is not None
-    # Retrieval features are captured for the Stage 4 recalibrator.
+    # Retrieval scores are captured alongside each passage snapshot.
     assert top.hybrid_score >= 0.0
     assert top.keyword_score > 0.0
 
@@ -93,7 +93,7 @@ async def test_capture_reconstruction_matches_live_retrieval(db_session) -> None
     await _ingest(db_session, user.id, "b.txt", "Beta document about quantum entanglement physics.")
 
     query = "Tell me about photosynthesis from my documents"
-    live = await MemoryPipeline(db_session).retrieve_and_fuse(query=query, user_id=user.id)
+    live = await ContextRetriever(db_session).retrieve(query=query, user_id=user.id)
 
     run = await AttributionCaptureService(db_session).capture(
         message_id=uuid.uuid4(), query=query, answer="...", user_id=user.id
@@ -124,3 +124,64 @@ async def test_scheduler_no_op_when_disabled(monkeypatch) -> None:
     finally:
         monkeypatch.delenv("ATTRIBUTION_ENABLED", raising=False)
         reset_settings_cache()
+
+
+async def test_live_snapshot_survives_deleted_document(db_session):
+    user = await _make_user(db_session, "live.snapshot@example.com")
+    await _ingest(
+        db_session, user.id, "solar.txt", "The Zephyr solar panel is 24 percent efficient."
+    )
+    query = "What is the Zephyr solar panel efficiency in my document?"
+    live = await ContextRetriever(db_session).retrieve(query=query, user_id=user.id)
+    assert live.chunks
+    await RetrievalService(db_session).delete_document(
+        uuid.UUID(str(live.chunks[0].metadata["document_id"])), owner_id=user.id
+    )
+    run = await AttributionCaptureService(db_session).capture(
+        message_id=uuid.uuid4(), query=query, answer="24 percent.", user_id=user.id, retrieval=live
+    )
+    stored = (await db_session.scalars(select(AttributionRetrieval))).one()
+    assert stored.chunk_id == live.chunks[0].source_id
+    assert run.run_metadata["reconstructed"] is False
+
+
+async def test_scheduler_bounds_sessions_and_drains(monkeypatch):
+    import asyncio
+    from contextlib import asynccontextmanager
+    from unittest.mock import AsyncMock
+
+    from app.attribution import scheduler
+
+    active = peak = 0
+    ready = asyncio.Event()
+    release = asyncio.Event()
+
+    @asynccontextmanager
+    async def session():
+        nonlocal active, peak
+        active += 1
+        peak = max(active, peak)
+        ready.set()
+        try:
+            await release.wait()
+            yield AsyncMock()
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(scheduler, "get_session_factory", lambda: session)
+    capture = AsyncMock(side_effect=RuntimeError("measurement failed"))
+    monkeypatch.setattr(scheduler.AttributionCaptureService, "capture", capture)
+    monkeypatch.setattr(scheduler, "_slots", None)
+    monkeypatch.setattr(scheduler.get_settings(), "attribution_concurrency", 1)
+    monkeypatch.setattr(scheduler.get_settings(), "attribution_max_pending", 3)
+    tasks = [
+        schedule_capture(message_id=uuid.uuid4(), query="q", answer="a", user_id=None)
+        for _ in range(4)
+    ]
+    assert all(tasks[:3]) and tasks[3] is None
+    await asyncio.wait_for(ready.wait(), timeout=1)
+    release.set()
+    await scheduler.drain_captures()
+    assert capture.await_count == 3
+    assert peak == 1 and active == 0
+    assert not scheduler._pending

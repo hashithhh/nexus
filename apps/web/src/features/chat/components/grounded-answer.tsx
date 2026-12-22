@@ -64,6 +64,8 @@ interface Segment {
  * or duplicate answer text — the one failure this view must not have.
  */
 function segment(answer: string, claims: AttributionClaim[]): Segment[] {
+  // Python records Unicode code points. JavaScript string offsets count UTF-16 units.
+  const points = Array.from(answer);
   const ordered = [...claims]
     .filter((c) => c.char_end > c.char_start && c.char_start >= 0)
     .sort((a, b) => a.char_start - b.char_start);
@@ -72,13 +74,13 @@ function segment(answer: string, claims: AttributionClaim[]): Segment[] {
   let cursor = 0;
 
   for (const claim of ordered) {
-    const start = Math.max(cursor, Math.min(claim.char_start, answer.length));
-    const end = Math.max(start, Math.min(claim.char_end, answer.length));
-    if (start > cursor) segments.push({ text: answer.slice(cursor, start) });
-    if (end > start) segments.push({ text: answer.slice(start, end), claim });
+    const start = Math.max(cursor, Math.min(claim.char_start, points.length));
+    const end = Math.max(start, Math.min(claim.char_end, points.length));
+    if (start > cursor) segments.push({ text: points.slice(cursor, start).join("") });
+    if (end > start) segments.push({ text: points.slice(start, end).join(""), claim });
     cursor = Math.max(cursor, end);
   }
-  if (cursor < answer.length) segments.push({ text: answer.slice(cursor) });
+  if (cursor < points.length) segments.push({ text: points.slice(cursor).join("") });
 
   return segments;
 }
@@ -108,7 +110,7 @@ function ClaimTooltip({ claim }: { claim: AttributionClaim }) {
       {top ? (
         <>
           <p className="text-[12px] leading-snug">
-            Caused by{" "}
+            Strongest supporting source{" "}
             <span className="font-medium">{top.filename ?? "a source"}</span>.
           </p>
           {/* The counterfactual stated plainly — this is the whole product. */}

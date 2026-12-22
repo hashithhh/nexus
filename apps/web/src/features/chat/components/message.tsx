@@ -61,7 +61,7 @@ function MessageImpl({
   const { data: attribution } = useQuery({
     queryKey: qk.attribution(message.serverMessageId ?? ""),
     queryFn: () => attributionApi.get(message.serverMessageId!),
-    enabled: Boolean(message.serverMessageId) && !message.error,
+    enabled: false, // Only the panel fetches, after status reaches completed.
   });
   const claims = attribution?.claims ?? [];
   const unsupported = attribution?.unsupported_claim_count ?? 0;
@@ -81,9 +81,9 @@ function MessageImpl({
   return (
     <div className="group mx-auto w-full max-w-3xl px-4 py-3">
       <div className="flex gap-3">
-        <NexusMark className="mt-1 h-6 w-6" gradientId="nx-msg" />
+        <NexusMark className="mt-1 h-6 w-6" gradientId={`nx-msg-${message.id}`} />
         <div className="min-w-0 flex-1">
-          {(message.agentName || message.modelUsed || message.flagged) && (
+          {(message.agentName || message.modelUsed || message.flagged || message.interrupted) && (
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               {message.agentName && (
                 <Badge variant="primary">{message.agentName}</Badge>
@@ -146,7 +146,7 @@ function MessageImpl({
           {/* Measured causation, not just what was retrieved. Renders itself
               away when the turn has no attribution. */}
           {message.serverMessageId && !message.error && (
-            <AttributionPanel messageId={message.serverMessageId} />
+            <AttributionPanel key={message.serverMessageId} messageId={message.serverMessageId} />
           )}
 
           <div
@@ -156,7 +156,7 @@ function MessageImpl({
               // something is unsupported — a hidden warning is not a warning.
               grounded || unsupported > 0
                 ? "opacity-100"
-                : "opacity-0 group-hover:opacity-100 focus-within:opacity-100",
+                : "sm:opacity-0 group-hover:opacity-100 focus-within:opacity-100",
             )}
           >
             {claims.length > 0 && (

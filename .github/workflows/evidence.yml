@@ -1,0 +1,25 @@
+name: Retrieval evidence
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  scifact:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.lock.txt -r requirements.semantic.lock.txt rank-bm25==0.2.2
+      - run: PYTHONPATH=. python scripts/fetch_semantic.py --scifact
+      - run: PYTHONPATH=. OPENBLAS_NUM_THREADS=2 python benchmarks/scifact.py ~/.cache/nexus/minilm --rerank > result.json
+      - run: python benchmarks/check_results.py result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scifact-results
+          path: apps/api/result.json

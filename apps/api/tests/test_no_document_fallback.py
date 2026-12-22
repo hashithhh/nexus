@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.memory.retrieval_fusion import build_grounded_prompt
+from app.rag.retrieval.context import build_grounded_prompt
 
 QUERY = "which is better ai agent according to you"
 
@@ -63,7 +63,7 @@ def test_retrieved_context_still_gets_grounding_rules() -> None:
     assert "Zephyr" in prompt
 
 
-@pytest.mark.parametrize("route", ["both", "memories"])
+@pytest.mark.parametrize("route", ["both"])
 def test_every_non_document_route_gets_the_fallback(route) -> None:
     """Routing is keyword-based and imprecise, so the guard cannot depend on
     the router having classified the query correctly."""

@@ -138,13 +138,13 @@ class MultiDocumentReasoner:
     # Above this they are near-duplicates, not conflicting claims.
     _TOPIC_OVERLAP_MAX = 0.9
 
-    def reason(self, query: str, memories: list[Any], chunks: list[Any]) -> str:
-        """Analyzes memories and document chunks for semantic connections.
+    def reason(self, query: str, chunks: list[Any]) -> str:
+        """Analyzes document chunks for semantic connections.
 
         Produces a 'Reasoning & Synthesis' block explaining connections, conflicts,
         and citations to guide the LLM's response generation.
         """
-        items = self._collect_items(memories, chunks)
+        items = self._collect_items(chunks)
         conflicts = self._detect_conflicts(items)
         complements = self._detect_complements(items)
 
@@ -157,7 +157,7 @@ class MultiDocumentReasoner:
                 for conflict in conflicts:
                     lines.append(f"- [CONFLICT] {conflict}")
                 lines.append(
-                    "Guidance: Prioritize User Memory over general documents, and newer documents over older ones."
+                    "Guidance: Prefer newer documents over older ones, and say when sources disagree."
                 )
 
             if complements:
@@ -168,31 +168,17 @@ class MultiDocumentReasoner:
                         f"- Topic '{topic}' is referenced across: {source_list}. Synthesize these facts."
                     )
 
-            if chunks:
-                lines.append(
-                    "Citation Rule: When details come from a document, cite only its "
-                    'filename at the end of the answer ("Source: <filename>"). Details '
-                    "that come from what you know about the user are used silently — "
-                    "never name, label, or reference the memory system in the answer."
-                )
-            else:
-                lines.append(
-                    "Citation Rule: Do not add any Source line — this answer draws "
-                    "only on what you know about the user, which is used silently."
-                )
+            lines.append(
+                "Citation Rule: When details come from a document, cite only its "
+                'filename at the end of the answer ("Source: <filename>").'
+            )
 
         return "\n".join(lines) if lines else ""
 
     # ------------------------------------------------------------------ helpers
 
-    def _collect_items(
-        self, memories: list[Any], chunks: list[Any]
-    ) -> list[tuple[str, str, set[str]]]:
+    def _collect_items(self, chunks: list[Any]) -> list[tuple[str, str, set[str]]]:
         items: list[tuple[str, str, set[str]]] = []
-        for m in memories:
-            content = m.memory.content
-            source = f"User Memory ({m.memory.memory_type})"
-            items.append((source, content, self._tokenize(content)))
         for c in chunks:
             content = c.content
             source = c.document_title or "Document Chunk"

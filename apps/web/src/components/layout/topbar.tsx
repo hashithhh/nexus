@@ -14,11 +14,9 @@ import { useUiStore } from "@/store/ui-store";
 
 const ROUTE_TITLES: Array<[prefix: string, title: string]> = [
   ["/chat", "Chat"],
-  ["/agents", "Agents"],
-  ["/memory", "Memory"],
   ["/knowledge", "Knowledge"],
   ["/settings", "Settings"],
-  ["/dashboard", "Home"],
+  ["/activity", "Activity"],
 ];
 
 export function Topbar() {
@@ -33,7 +31,7 @@ export function Topbar() {
   const title =
     ROUTE_TITLES.find(([prefix]) => pathname.startsWith(prefix))?.[1] ??
     "Nexus";
-  const isChatRoute = pathname.startsWith("/chat");
+  const isChatRoute = pathname.startsWith("/chat/");
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-4">
@@ -72,6 +70,7 @@ export function Topbar() {
         variant="outline"
         size="sm"
         className="gap-2 text-muted-foreground"
+        aria-label="Search workspace"
         onClick={() => setCommandMenuOpen(true)}
       >
         <Search />

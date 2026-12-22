@@ -11,7 +11,6 @@ import {
   Pin,
   PinOff,
   Trash2,
-  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -45,8 +44,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { qk } from "@/lib/query-keys";
 import { sessionRepo, type ChatSession } from "@/lib/sessions";
 import { cn } from "@/lib/utils";
-import { downloadSessionExport, workspacesApi } from "@/lib/workspaces-api";
-import { useWorkspaceStore } from "@/store/workspace-store";
+import { downloadSessionExport } from "@/lib/session-export";
 
 function SessionRow({
   session,
@@ -62,7 +60,6 @@ function SessionRow({
   onDelete: (session: ChatSession) => void;
 }) {
   const queryClient = useQueryClient();
-  const activeWorkspaceId = useWorkspaceStore((s) => s.activeWorkspaceId);
   const togglePin = useMutation({
     mutationFn: () => sessionRepo.togglePin(session.id, !session.pinned),
     onSuccess: () =>
@@ -105,23 +102,6 @@ function SessionRow({
           <DropdownMenuItem onClick={() => onRename(session)}>
             <Pencil />
             Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onClick={() => {
-              if (!activeWorkspaceId) {
-                toast.info("Select a workspace on the Team page first");
-                return;
-              }
-              workspacesApi
-                .shareSession(session.id, activeWorkspaceId)
-                .then(() => toast.success(`Shared "${session.title}" with your team`))
-                .catch((e: unknown) =>
-                  toast.error(e instanceof Error ? e.message : "Share failed"),
-                );
-            }}
-          >
-            <Users />
-            Share to team
           </DropdownMenuItem>
           <DropdownMenuItem
             onClick={() =>

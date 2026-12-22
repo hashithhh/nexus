@@ -15,9 +15,7 @@
 
 	# Everything the backend owns lives under /api/v1 — see
 	# app/main.py's api_router prefix. This one rule also covers the SSE
-	# agent stream and the workspace WebSocket, since both are plain HTTP(S)
-	# from Caddy's point of view (it upgrades WebSocket connections
-	# automatically) and both are mounted under /api.
+	# agent stream, which is plain HTTP(S) from Caddy's point of view.
 	handle /api/* {
 		reverse_proxy api:8000
 	}

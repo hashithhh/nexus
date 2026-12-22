@@ -1,6 +1,6 @@
 "use client";
 
-import { Brain, FileText, Globe } from "lucide-react";
+import { FileText, Globe } from "lucide-react";
 
 import { SimilarityBar } from "@/components/shared/similarity-bar";
 import {
@@ -13,7 +13,6 @@ import { cn } from "@/lib/utils";
 
 export function sourceIcon(source: SourceRef) {
   if (source.kind === "web" || source.url) return Globe;
-  if (source.kind === "memory") return Brain;
   return FileText;
 }
 
@@ -81,9 +80,8 @@ export function SourceCards({
   onOpen?: (source: SourceRef) => void;
   compact?: boolean;
 }) {
-  // Only user-facing citations: documents and web links. Memory recall is an
-  // internal signal, not a citable source — surfacing it leaks internals and
-  // renders as meaningless unnamed "Source" chips.
+  // Only documents and web links. Sessions saved before memory was removed
+  // may still carry "memory" sources; they are not citable.
   const visible = sources.filter((s) => s.kind !== "memory");
   if (visible.length === 0) return null;
   return (

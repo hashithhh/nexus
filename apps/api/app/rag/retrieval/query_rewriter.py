@@ -46,6 +46,8 @@ class QueryRewriter:
     async def _rewrite_with_llm(
         self, query: str, history: list[dict[str, str]]
     ) -> list[str] | None:
+        if self.llm_caller is None:
+            return None
         formatted_history = ""
         for msg in history[-5:]:  # look at last 5 turns max
             role = msg.get("role", "user")

@@ -27,12 +27,12 @@ import asyncio
 import sys
 from dataclasses import dataclass
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.db.session import dispose_engine, get_session_factory
-from app.models.rag import Chunk, Embedding, Memory
+from app.models.rag import Chunk, Embedding
 from app.rag.embeddings.service import EmbeddingService
 
 
@@ -87,63 +87,13 @@ async def _reindex_chunks(
     return progress
 
 
-async def _reindex_memories(
-    db: AsyncSession, service: EmbeddingService, batch_size: int, reindex_all: bool
-) -> Progress:
-    """Re-embed memories. Content and vector live on the same row."""
-    progress = Progress()
-    offset = 0
-    while True:
-        stmt = select(Memory).order_by(Memory.id).limit(batch_size)
-        if reindex_all:
-            stmt = stmt.offset(offset)
-        else:
-            stmt = stmt.where(_stale_memory_filter(service.model))
-
-        rows = list((await db.execute(stmt)).scalars().all())
-        if not rows:
-            break
-
-        vectors = await service.embed_memories([m.content for m in rows])
-        for memory, vector in zip(rows, vectors, strict=True):
-            memory.embedding = vector
-            memory.embedding_model = service.model
-            memory.embedding_dimension = service.dimension
-        await db.commit()
-
-        progress.scanned += len(rows)
-        progress.rewritten += len(rows)
-        print(f"  memories: {progress.rewritten} re-embedded", flush=True)
-
-        if reindex_all:
-            offset += len(rows)
-        if len(rows) < batch_size:
-            break
-
-    return progress
-
-
-def _stale_memory_filter(model: str):
-    """A memory needs re-embedding if it came from another model or has no vector."""
-    return or_(
-        Memory.embedding_model != model,
-        Memory.embedding_model.is_(None),
-        Memory.embedding.is_(None),
-    )
-
-
-async def _count_stale(db: AsyncSession, model: str) -> tuple[int, int]:
+async def _count_stale(db: AsyncSession, model: str) -> int:
     chunks = (
         await db.execute(
             select(func.count()).select_from(Embedding).where(Embedding.model != model)
         )
     ).scalar_one()
-    memories = (
-        await db.execute(
-            select(func.count()).select_from(Memory).where(_stale_memory_filter(model))
-        )
-    ).scalar_one()
-    return int(chunks), int(memories)
+    return int(chunks)
 
 
 async def main() -> None:
@@ -183,24 +133,19 @@ async def main() -> None:
     factory = get_session_factory()
     try:
         async with factory() as db:
-            stale_chunks, stale_memories = await _count_stale(db, service.model)
+            stale_chunks = await _count_stale(db, service.model)
             print(f"stale chunks    : {stale_chunks}")
-            print(f"stale memories  : {stale_memories}")
 
             if args.dry_run:
                 print("\ndry run — nothing written.")
                 return
-            if not args.reindex_all and not stale_chunks and not stale_memories:
+            if not args.reindex_all and not stale_chunks:
                 print("\nnothing to do; every row already matches the active model.")
                 return
 
             print("\nre-embedding…")
             chunks = await _reindex_chunks(db, service, args.batch_size, args.reindex_all)
-            memories = await _reindex_memories(db, service, args.batch_size, args.reindex_all)
-            print(
-                f"\ndone. {chunks.rewritten} chunk vectors and "
-                f"{memories.rewritten} memory vectors rewritten."
-            )
+            print(f"\ndone. {chunks.rewritten} chunk vectors rewritten.")
     finally:
         await dispose_engine()
 

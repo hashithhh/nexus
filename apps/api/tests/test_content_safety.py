@@ -3,7 +3,7 @@
 Two layers tested: the deterministic rule engine (`assess_content`) in
 isolation, and its wiring into `BaseAgent.run()` / the `/agents/query*`
 endpoints, where a blocked verdict must abort the run before an answer is
-returned or stored to memory, and a flagged verdict must pass through with
+returned, and a flagged verdict must pass through with
 the flag attached.
 """
 
@@ -104,7 +104,6 @@ async def test_content_safety_disabled_lets_everything_through():
     with patch("app.agents.base_agent.get_settings") as mock_settings:
         s = mock_settings.return_value
         s.content_safety_enabled = False
-        s.memory_extraction_enabled = False
         s.default_llm_model = "gpt-4o-mini"
         with patch.object(BaseAgent, "_call_llm", new_callable=AsyncMock) as mock_call:
             mock_call.return_value = "Here's how to kill yourself painlessly, step by step."

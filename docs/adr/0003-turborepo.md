@@ -1,7 +1,7 @@
 # ADR-0003: Turborepo for monorepo orchestration
 
 Date: 2026-06-25
-Status: Accepted
+Status: Accepted. The `packages/*` workspace was removed by [ADR-0007](0007-generated-api-types.md).
 
 ## Context
 The monorepo has multiple workspaces (Next.js frontend, FastAPI backend, shared

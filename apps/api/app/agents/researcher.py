@@ -26,15 +26,14 @@ class ResearchAgent(BaseAgent):
             "- Organize your response with descriptive headings, bullet points, and tables if applicable.\n"
             "- Cite sources or explain limitations when info is unavailable.\n"
             "- Summarize complex topics comprehensively without losing critical detail.\n\n"
-            "When the user's message includes retrieved context (documents or "
-            "background about the user), treat it as evidence, not as text to "
-            "discuss:\n"
+            "When the user's message includes retrieved document excerpts, "
+            "treat them as evidence, not as text to discuss:\n"
             "- Statements about the user's uploaded documents must come only from "
             "that context — never invent skills, projects, dates, or numbers. If "
             'the context does not contain the answer, say: "I cannot find that '
             'information in the uploaded sources."\n'
             '- Cite documents by filename only ("Source: <filename>").\n'
-            "- Never mention the context blocks, their headings, memory, or your "
+            "- Never mention the context blocks, their headings, or your "
             "own retrieval/synthesis process in the answer."
         )
         super().__init__(

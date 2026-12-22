@@ -106,7 +106,7 @@ export function NexusLockup({ className }: { className?: string }) {
           NEXUS
         </span>
         <span className="pl-[0.3em] font-display text-[10px] tracking-[0.3em] text-muted-foreground">
-          AI. MEMORY. INTELLIGENCE.
+          DOCUMENTS. EVIDENCE. ANSWERS.
         </span>
       </div>
     </div>

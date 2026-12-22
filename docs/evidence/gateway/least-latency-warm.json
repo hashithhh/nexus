@@ -1,0 +1,157 @@
+{
+  "summary": {
+    "requests": 12,
+    "succeeded": 12,
+    "by_status": {
+      "200": 12
+    },
+    "by_backend": {
+      "ollama": 10,
+      "llamacpp": 2
+    },
+    "wall_seconds": 12.2604795010011,
+    "throughput_tokens_per_second": 58.31745813380451,
+    "queue_ms": {
+      "p50": 4024.0,
+      "p95": 4449.0,
+      "mean": 2672.0
+    },
+    "ttft_ms": {
+      "p50": 4111.992988000566,
+      "p95": 4523.719975997665,
+      "mean": 2779.7751437495513
+    },
+    "tokens_per_second": {
+      "p50": 56.213713545936464,
+      "p95": 57.284871092580055,
+      "mean": 48.746857263577134
+    },
+    "total_ms": {
+      "p50": 5400.805844998104,
+      "p95": 6112.437161002163,
+      "mean": 4603.1666917497205
+    }
+  },
+  "requests": [
+    {
+      "n": 0,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 3084.0,
+      "total_ms": 4046.745951000048,
+      "ttft_ms": 3162.688768003136,
+      "tokens": 50,
+      "tokens_per_second": 55.42627891319463
+    },
+    {
+      "n": 1,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 4024.0,
+      "total_ms": 5232.715958001791,
+      "ttft_ms": 4111.992988000566,
+      "tokens": 64,
+      "tokens_per_second": 56.213713545936464
+    },
+    {
+      "n": 2,
+      "status": 200,
+      "backend": "llamacpp",
+      "queue_ms": 0.0,
+      "total_ms": 6114.6467739999935,
+      "ttft_ms": 297.9747889985447,
+      "tokens": 64,
+      "tokens_per_second": 10.830935655723469
+    },
+    {
+      "n": 3,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 0.0,
+      "total_ms": 1125.3667380005936,
+      "ttft_ms": 37.21025000049849,
+      "tokens": 63,
+      "tokens_per_second": 56.97709905121163
+    },
+    {
+      "n": 4,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 1119.0,
+      "total_ms": 1938.9689679992443,
+      "ttft_ms": 1188.0658269983542,
+      "tokens": 43,
+      "tokens_per_second": 55.93264657811601
+    },
+    {
+      "n": 5,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 1933.0,
+      "total_ms": 3089.799088000291,
+      "ttft_ms": 1990.0322770008643,
+      "tokens": 64,
+      "tokens_per_second": 57.284871092580055
+    },
+    {
+      "n": 6,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 4100.0,
+      "total_ms": 5265.725420998933,
+      "ttft_ms": 4175.153091997345,
+      "tokens": 64,
+      "tokens_per_second": 57.767832838447376
+    },
+    {
+      "n": 7,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 4449.0,
+      "total_ms": 5636.017394997907,
+      "ttft_ms": 4522.215944998607,
+      "tokens": 63,
+      "tokens_per_second": 55.665217530502346
+    },
+    {
+      "n": 8,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 4480.0,
+      "total_ms": 5400.805844998104,
+      "ttft_ms": 4546.98388199904,
+      "tokens": 49,
+      "tokens_per_second": 56.217808957969666
+    },
+    {
+      "n": 9,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 4446.0,
+      "total_ms": 5638.116802998411,
+      "ttft_ms": 4523.719975997665,
+      "tokens": 64,
+      "tokens_per_second": 56.53282428087693
+    },
+    {
+      "n": 10,
+      "status": 200,
+      "backend": "ollama",
+      "queue_ms": 4429.0,
+      "total_ms": 5636.654198999167,
+      "ttft_ms": 4500.386187999538,
+      "tokens": 64,
+      "tokens_per_second": 55.4446656863779
+    },
+    {
+      "n": 11,
+      "status": 200,
+      "backend": "llamacpp",
+      "queue_ms": 0.0,
+      "total_ms": 6112.437161002163,
+      "ttft_ms": 300.87774300045567,
+      "tokens": 63,
+      "tokens_per_second": 10.668393031989092
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{{- if .Values.worker.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nexus.fullname" . }}-worker
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  {{- if not .Values.worker.keda.enabled }}
+  replicas: {{ .Values.worker.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "nexus.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.selector" (dict "root" . "component" "worker") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      # A worker killed mid-job loses its lease; another worker reclaims the
+      # job when the lease expires, so no preStop drain is needed.
+      terminationGracePeriodSeconds: 10
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "nexus.waitForSchema" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "nexus.image" .Values.images.api }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          command: ["python", "-m", "app.services.jobs"]
+          env:
+            {{- include "nexus.appEnv" . | nindent 12 }}
+          envFrom:
+            {{- include "nexus.appEnvFrom" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+{{- if .Values.worker.keda.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: TriggerAuthentication
+metadata:
+  name: {{ include "nexus.fullname" . }}-postgres
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  secretTargetRef:
+    - parameter: connection
+      name: {{ include "nexus.secretName" . }}
+      key: KEDA_POSTGRES_CONNECTION
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "nexus.fullname" . }}-worker
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    name: {{ include "nexus.fullname" . }}-worker
+  minReplicaCount: {{ .Values.worker.keda.minReplicas }}
+  maxReplicaCount: {{ .Values.worker.keda.maxReplicas }}
+  pollingInterval: {{ .Values.worker.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.worker.keda.cooldownPeriod }}
+  triggers:
+    - type: postgresql
+      authenticationRef:
+        name: {{ include "nexus.fullname" . }}-postgres
+      metadata:
+        # Outstanding work: ready queued jobs plus jobs a worker holds. Each
+        # worker runs one job at a time, so this is the demand in workers.
+        query: >-
+          SELECT count(*) FROM jobs
+          WHERE (state = 'queued' AND available_at <= now()) OR state = 'running'
+        targetQueryValue: {{ .Values.worker.keda.jobsPerWorker | quote }}
+        activationTargetQueryValue: "0"
+{{- end }}
+{{- end }}

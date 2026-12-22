@@ -6,7 +6,7 @@
  * localStorage so the session survives page reloads.
  */
 import { create } from "zustand";
-import { api, ApiClientError } from "@/lib/api-client";
+import { api, ApiClientError, observeTokenRefresh, refreshAccessToken } from "@/lib/api-client";
 import type { UserRead, TokenResponse, UserLogin, UserCreate } from "@/lib/api-types";
 
 interface AuthState {
@@ -53,6 +53,8 @@ function hydrateTokens(): { access: string | null; refresh: string | null } {
   }
 }
 
+let accountEpoch = 0;
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   accessToken: hydrateTokens().access,
@@ -66,6 +68,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const data = await api.post<TokenResponse>("/api/v1/auth/login", payload, {
         noAuth: true,
       });
+      accountEpoch++;
       persistTokens(data.access_token, data.refresh_token);
       set({
         user: data.user,
@@ -87,6 +90,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const data = await api.post<TokenResponse>("/api/v1/auth/register", payload, {
         noAuth: true,
       });
+      accountEpoch++;
       persistTokens(data.access_token, data.refresh_token);
       set({
         user: data.user,
@@ -115,48 +119,33 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           /* revocation is best-effort; local logout already proceeds */
         });
     }
+    accountEpoch++;
     clearTokens();
     set({ user: null, accessToken: null, refreshToken: null, error: null });
   },
 
   refreshTokens: async () => {
-    const { refreshToken } = get();
-    if (!refreshToken) return;
-    try {
-      const data = await api.post<TokenResponse>("/api/v1/auth/refresh", {
-        refresh_token: refreshToken,
-      }, { noAuth: true });
-      persistTokens(data.access_token, data.refresh_token);
-      set({
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
-      });
-    } catch (err) {
-      // Only an explicit rejection of the refresh token ends the session.
-      // Network failures or server errors must not log the user out.
-      if (
-        err instanceof ApiClientError &&
-        (err.status === 401 || err.status === 403)
-      ) {
-        get().logout();
-      }
-    }
+    await refreshAccessToken(get().accessToken);
   },
 
   fetchMe: async () => {
-    const { accessToken } = get();
-    if (!accessToken) return;
+    if (!get().accessToken) return;
+    const epoch = accountEpoch;
     try {
       const user = await api.get<UserRead>("/api/v1/auth/me");
-      set({ user });
-    } catch (err) {
-      // Refresh only when the token is actually expired (401); transient
-      // API downtime keeps the session intact.
-      if (err instanceof ApiClientError && err.status === 401) {
-        await get().refreshTokens();
-      }
+      if (accountEpoch === epoch) set({ user });
+    } catch {
+      // The HTTP client already retried an expired token and handles
+      // explicit rejection. Keep the session on transient network errors.
     }
   },
 
   clearError: () => set({ error: null }),
 }));
+
+observeTokenRefresh((accessToken, refreshToken) => {
+  if (!accessToken) accountEpoch++;
+  useAuthStore.setState(accessToken
+    ? { accessToken, refreshToken }
+    : { accessToken: null, refreshToken: null, user: null });
+});

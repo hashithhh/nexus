@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -13,6 +14,7 @@ import {
   type StoredMessage,
 } from "@/lib/sessions";
 import { useAgentsStore } from "@/store/agents-store";
+import { useAuthStore } from "@/store/auth-store";
 import { useChatStore } from "@/store/chat-store";
 import { queryParamsFromSettings } from "@/store/settings-store";
 
@@ -27,6 +29,36 @@ const HISTORY_TURNS = 20;
  * navigation and only stop on an explicit stop() or a new send.
  */
 let activeStreamController: AbortController | null = null;
+let sending = false;
+
+// Include the first session read/write in the lock. Navigation can remount
+// the composer while those requests are still in flight.
+async function withSendLock(action: () => Promise<void>) {
+  if (sending || useChatStore.getState().isStreaming) return;
+  sending = true;
+  const unsubscribe = useAuthStore.subscribe((next, previous) => {
+    if (
+      !next.accessToken ||
+      (previous.user && previous.user.id !== next.user?.id)
+    ) {
+      activeStreamController?.abort();
+    }
+  });
+  try {
+    await action();
+  } catch (error) {
+    toast.error("Couldn't update the conversation", {
+      description: error instanceof Error ? error.message : "Please try again.",
+    });
+  } finally {
+    if (activeStreamController) {
+      useChatStore.getState().reset();
+      activeStreamController = null;
+    }
+    unsubscribe();
+    sending = false;
+  }
+}
 
 /**
  * Orchestrates agent response streams: persists the user message, feeds
@@ -47,12 +79,19 @@ export function useAgentStream() {
 
   /** Streams one response for `query` on top of `baseMessages`. */
   const run = useCallback(
-    async (session: ChatSession, query: string, baseMessages: StoredMessage[]) => {
+    async (
+      session: ChatSession,
+      query: string,
+      baseMessages: StoredMessage[],
+    ) => {
       const history = baseMessages
         .slice(0, -1) // everything before the user turn being answered
-        .filter((m) => !m.error)
+        .filter((m) => !m.error && !m.interrupted && m.content.trim())
         .slice(-HISTORY_TURNS)
-        .map((m) => ({ role: m.role, content: m.content }));
+        .map((m) => ({
+          role: m.role,
+          content: Array.from(m.content).slice(0, 8000).join(""),
+        }));
 
       useChatStore.getState().start(session.id);
       const controller = new AbortController();
@@ -62,7 +101,6 @@ export function useAgentStream() {
       useAgentsStore.getState().startRun({
         id: runId,
         sessionId: session.id,
-        query,
       });
 
       let streamErrored = false;
@@ -160,6 +198,7 @@ export function useAgentStream() {
       }
 
       const finalState = useChatStore.getState();
+      if (finalState.sessionId !== session.id) return;
       const interrupted = controller.signal.aborted;
       const content = streamErrored
         ? errorText || "Something went wrong. Please try again."
@@ -188,19 +227,30 @@ export function useAgentStream() {
           : undefined,
         reasoning: finalState.thinkingText || undefined,
         // Only a completed turn has attribution measured against it.
-        serverMessageId: streamErrored ? undefined : serverMessageId,
+        serverMessageId:
+          streamErrored || interrupted ? undefined : serverMessageId,
         // A blocked response ends up here as `error` instead (the stream's
         // `moderation` event is immediately followed by `error`), so this
         // only ever describes the "allowed through with a caveat" case.
         flagged: !streamErrored && finalState.flagged,
-        flaggedCategories: !streamErrored ? finalState.flaggedCategories : undefined,
+        flaggedCategories: !streamErrored
+          ? finalState.flaggedCategories
+          : undefined,
         createdAt: Date.now(),
       };
 
-      await sessionRepo.saveMessages(session.id, [
-        ...baseMessages,
-        assistantMessage,
-      ]);
+      try {
+        await sessionRepo.saveMessages(session.id, [
+          ...baseMessages,
+          assistantMessage,
+        ]);
+      } catch (error) {
+        streamErrored = true;
+        toast.error("Couldn't save the response", {
+          description:
+            error instanceof Error ? error.message : "Please try again.",
+        });
+      }
       useAgentsStore
         .getState()
         .endRun(
@@ -208,65 +258,58 @@ export function useAgentStream() {
           streamErrored ? "error" : interrupted ? "stopped" : "completed",
           {
             tokenCount,
-            toolCallCount: finalState.toolCalls.length || undefined,
-            reasoning: finalState.thinkingText
-              ? finalState.thinkingText.slice(0, 500)
-              : undefined,
           },
         );
-      useChatStore.getState().reset();
-      if (activeStreamController === controller) activeStreamController = null;
       invalidate(session.id);
     },
     [invalidate],
   );
 
   const send = useCallback(
-    async ({ sessionId, query }: { sessionId?: string; query: string }) => {
-      if (useChatStore.getState().isStreaming) return;
+    async ({ sessionId, query }: { sessionId?: string; query: string }) =>
+      withSendLock(async () => {
+        let session: ChatSession | undefined = sessionId
+          ? await sessionRepo.get(sessionId)
+          : undefined;
+        if (sessionId && !session)
+          throw new Error("Conversation no longer available.");
+        const isNew = !session;
+        if (!session) session = await sessionRepo.create(query);
 
-      let session: ChatSession | undefined = sessionId
-        ? await sessionRepo.get(sessionId)
-        : undefined;
-      const isNew = !session;
-      if (!session) session = await sessionRepo.create(query);
+        const userMessage: StoredMessage = {
+          id: newMessageId(),
+          role: "user",
+          content: query,
+          createdAt: Date.now(),
+        };
+        const baseMessages = [...session.messages, userMessage];
+        await sessionRepo.saveMessages(session.id, baseMessages);
+        invalidate(session.id);
+        if (isNew) router.push(`/chat/${session.id}`);
 
-      const userMessage: StoredMessage = {
-        id: newMessageId(),
-        role: "user",
-        content: query,
-        createdAt: Date.now(),
-      };
-      const baseMessages = [...session.messages, userMessage];
-      await sessionRepo.saveMessages(session.id, baseMessages);
-      invalidate(session.id);
-      if (isNew) router.push(`/chat/${session.id}`);
-
-      await run(session, query, baseMessages);
-    },
+        await run(session, query, baseMessages);
+      }),
     [invalidate, router, run],
   );
 
   /** Re-answers the last user turn, replacing the trailing assistant reply. */
   const regenerate = useCallback(
-    async (sessionId: string) => {
-      if (useChatStore.getState().isStreaming) return;
-      const session = await sessionRepo.get(sessionId);
-      if (!session) return;
+    async (sessionId: string) =>
+      withSendLock(async () => {
+        const session = await sessionRepo.get(sessionId);
+        if (!session) return;
 
-      const lastUserIndex = session.messages.findLastIndex(
-        (m) => m.role === "user",
-      );
-      if (lastUserIndex === -1) return;
+        const lastUserIndex = session.messages.findLastIndex(
+          (m) => m.role === "user",
+        );
+        if (lastUserIndex === -1) return;
 
-      const baseMessages = session.messages.slice(0, lastUserIndex + 1);
-      const query = session.messages[lastUserIndex].content;
-      await sessionRepo.saveMessages(session.id, baseMessages);
-      invalidate(session.id);
-
-      await run(session, query, baseMessages);
-    },
-    [invalidate, run],
+        const baseMessages = session.messages.slice(0, lastUserIndex + 1);
+        const query = session.messages[lastUserIndex].content;
+        // Keep the previous answer until the replacement is ready.
+        await run(session, query, baseMessages);
+      }),
+    [run],
   );
 
   const stop = useCallback(() => {

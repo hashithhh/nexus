@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
@@ -46,7 +47,7 @@ class AttributionRun(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending", index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    run_metadata: Mapped[dict] = mapped_column(
+    run_metadata: Mapped[dict[str, Any]] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=False, default=dict
     )
 
@@ -62,10 +63,10 @@ class AttributionRetrieval(Base, TimestampMixin):
     """A single retrieved item snapshot plus its retrieval features for one run.
 
     The live chunk may later be deleted, so ``content`` and ``document_title``
-    are denormalized here. ``chunk_id``/``document_id`` are kept (nullable) so
-    the Stage 4 recalibrator can group measured outcomes back by chunk and
-    document. The three ``*_score`` columns are the retrieval features the
-    recalibrator learns to reweight.
+    are denormalized here, which is also why the admin export includes them.
+    ``chunk_id``/``document_id`` are kept (nullable) to link a measurement
+    back to its chunk and document while they exist. The three ``*_score``
+    columns record what retrieval scored this item when it was selected.
     """
 
     __tablename__ = "attribution_retrievals"

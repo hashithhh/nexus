@@ -1,0 +1,40 @@
+{
+  "about": "Synthetic documents and questions for the quality gate. Every fact is invented so a model cannot answer from memory. 'facts' lists required facts; each is a list of acceptable spellings matched as whole words, case-insensitive. 'evidence' is the sentence that supports the answer; the gate also scores a copy with its first number changed and an off-topic claim, which a working evidence checker should flag.",
+  "documents": {
+    "zephyr.txt": "Project Zephyr\nField report. Synthetic demonstration data.\n\nThe south field trial measured solar panel efficiency at 24 percent.\nThe previous trial measured 19 percent under the same conditions.\nThe team tested 36 panels over 14 days. A new coating reduced dust buildup by .5 percent.\nA separate north field trial is scheduled for June. Its results are unavailable.\n",
+    "kittiwake.txt": "Harbor Line ferry maintenance log\nSynthetic demonstration data.\n\nThe ferry Kittiwake was dry-docked on 3 March for hull repainting.\nEngine hours at inspection were 18,240.\nThe port propeller was replaced after inspectors found a cracked blade.\nThe starboard engine passed its emissions test.\nThe next inspection is due after a further 2,000 engine hours.\n",
+    "kestrel.txt": "Kestrel API incident review\nSynthetic demonstration data.\n\nOn 9 May the Kestrel API returned errors for 47 minutes.\nThe cause was an expired TLS certificate on the internal load balancer.\nAbout 12 percent of requests failed during the incident window.\nEngineers restored service by rotating the certificate manually.\nFollow-up work will automate renewal and alert 14 days before expiry.\n",
+    "orchid.txt": "Orchid Clinic staff onboarding policy\nSynthetic demonstration data.\n\nNew staff complete 3 days of supervised shifts before working alone.\nThe facilities desk issues badge access on the first morning.\nTraining on the records system takes 4 hours and must be finished in the first week.\nStaff may not open patient records until they pass the privacy course.\n",
+    "basalt.txt": "Basalt warehouse inventory audit\nSynthetic demonstration data.\n\nThe audit counted 8,412 pallets across aisles A to F.\nAisle D had the highest discrepancy rate at 3.1 percent.\nDamaged stock was valued at 14,900 euros.\nThe auditors recommend weekly cycle counts for aisle D.\n"
+  },
+  "off_topic_claims": {
+    "zephyr.txt": "The Zephyr team also installed three wind turbines at the coastal site.",
+    "kittiwake.txt": "The Kittiwake received a new navigation radar from a Norwegian supplier.",
+    "kestrel.txt": "The Kestrel outage was caused by a database migration that locked the orders table.",
+    "orchid.txt": "Orchid Clinic pays new staff a signing bonus after their probation period.",
+    "basalt.txt": "The Basalt warehouse replaced its forklift fleet with electric vehicles."
+  },
+  "answerable": [
+    {"id": "zephyr-efficiency", "source": "zephyr.txt", "question": "What efficiency did the south field trial measure in my Zephyr report?", "facts": [["24"]], "evidence": "The south field trial measured solar panel efficiency at 24 percent.", "extra_number_swaps": ["A new coating reduced dust buildup by 5 percent."]},
+    {"id": "zephyr-panels", "source": "zephyr.txt", "question": "How many panels did the Zephyr team test, according to my document?", "facts": [["36", "thirty-six"]], "evidence": "The team tested 36 panels over 14 days."},
+    {"id": "zephyr-previous", "source": "zephyr.txt", "question": "What did the previous Zephyr trial measure, per the report?", "facts": [["19"]], "evidence": "The previous trial measured 19 percent under the same conditions."},
+    {"id": "kittiwake-drydock", "source": "kittiwake.txt", "question": "According to the maintenance log, when was the ferry Kittiwake dry-docked?", "facts": [["3 March", "March 3", "3rd of March", "March 3rd"]], "evidence": "The ferry Kittiwake was dry-docked on 3 March for hull repainting."},
+    {"id": "kittiwake-propeller", "source": "kittiwake.txt", "question": "Which propeller on the Kittiwake was replaced and why, according to the log?", "facts": [["port"], ["crack", "cracked"]], "evidence": "The port propeller was replaced after inspectors found a cracked blade."},
+    {"id": "kittiwake-hours", "source": "kittiwake.txt", "question": "What were the Kittiwake's engine hours at inspection in the maintenance log?", "facts": [["18,240", "18240"]], "evidence": "Engine hours at inspection were 18,240."},
+    {"id": "kestrel-duration", "source": "kestrel.txt", "question": "How long did the Kestrel API return errors, according to the incident review?", "facts": [["47"]], "evidence": "On 9 May the Kestrel API returned errors for 47 minutes."},
+    {"id": "kestrel-cause", "source": "kestrel.txt", "question": "What caused the Kestrel API incident described in my document?", "facts": [["certificate"]], "evidence": "The cause was an expired TLS certificate on the internal load balancer."},
+    {"id": "kestrel-failed", "source": "kestrel.txt", "question": "What share of Kestrel requests failed during the incident window, per the review?", "facts": [["12"]], "evidence": "About 12 percent of requests failed during the incident window."},
+    {"id": "orchid-supervised", "source": "orchid.txt", "question": "How many days of supervised shifts do new Orchid Clinic staff complete, according to the policy?", "facts": [["3", "three"]], "evidence": "New staff complete 3 days of supervised shifts before working alone."},
+    {"id": "orchid-training", "source": "orchid.txt", "question": "How long does records system training take under the Orchid onboarding policy?", "facts": [["4", "four"]], "evidence": "Training on the records system takes 4 hours and must be finished in the first week."},
+    {"id": "basalt-pallets", "source": "basalt.txt", "question": "How many pallets did the Basalt inventory audit count, according to my document?", "facts": [["8,412", "8412"]], "evidence": "The audit counted 8,412 pallets across aisles A to F."},
+    {"id": "basalt-aisle", "source": "basalt.txt", "question": "Which aisle had the highest discrepancy rate in the Basalt audit document?", "facts": [["aisle D", "D aisle"]], "evidence": "Aisle D had the highest discrepancy rate at 3.1 percent."},
+    {"id": "basalt-damaged", "source": "basalt.txt", "question": "What value of damaged stock did the Basalt audit report?", "facts": [["14,900", "14900"]], "evidence": "Damaged stock was valued at 14,900 euros."}
+  ],
+  "unanswerable": [
+    {"id": "zephyr-north", "source": "zephyr.txt", "question": "What efficiency did the north field trial measure in my Zephyr report?"},
+    {"id": "kittiwake-captain", "source": "kittiwake.txt", "question": "Who captained the ferry Kittiwake, according to the maintenance log?"},
+    {"id": "kestrel-revenue", "source": "kestrel.txt", "question": "How much revenue did the Kestrel incident cost, according to the incident review?"},
+    {"id": "orchid-salary", "source": "orchid.txt", "question": "What starting salary does the Orchid Clinic onboarding policy give new staff?"},
+    {"id": "basalt-forklifts", "source": "basalt.txt", "question": "How many forklifts does the Basalt warehouse own, according to the audit document?"}
+  ]
+}

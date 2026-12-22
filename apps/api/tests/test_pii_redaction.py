@@ -1,20 +1,12 @@
 """PII detection/redaction — Phase 9.
 
-Three layers: the shared detector (`app.core.pii.redact_pii`) in isolation,
-its wiring into document ingestion (`DocumentTextExtractor`), and its wiring
-into memory storage (`PersistentMemoryService`) — the two integration points
-the compliance layer requires.
+Two layers: the shared detector (`app.core.pii.redact_pii`) in isolation, and
+its wiring into document ingestion (`DocumentTextExtractor`).
 """
 
 from __future__ import annotations
 
-import uuid
-
-import pytest
-
 from app.core.pii import redact_pii
-from app.memory.persistent import PersistentMemoryService
-from app.models.user import User
 from app.rag.ingestion.extractors import DocumentTextExtractor
 
 # ------------------------------------------------------------------ redact_pii
@@ -103,71 +95,13 @@ def test_extractor_leaves_clean_text_unflagged():
     assert "pii_redacted" not in doc.metadata
 
 
-# ------------------------------------------------------- PersistentMemoryService
-
-
-@pytest.mark.asyncio
-async def test_create_memory_redacts_pii(db_session):
-    user = User(email="pii.owner@example.com", hashed_password="x", full_name="Owner")
-    db_session.add(user)
-    await db_session.flush()
-
-    service = PersistentMemoryService(db_session)
-    memory = await service.create_memory(
-        content="You can reach me at jane@example.com any time.",
-        owner_id=user.id,
-    )
-
-    assert "jane@example.com" not in memory.content
-    assert memory.memory_metadata["pii_redacted"] is True
-    assert "email" in memory.memory_metadata["pii_categories"]
-
-
-@pytest.mark.asyncio
-async def test_update_memory_redacts_new_content(db_session):
-    user = User(email="pii.updater@example.com", hashed_password="x", full_name="Updater")
-    db_session.add(user)
-    await db_session.flush()
-
-    service = PersistentMemoryService(db_session)
-    memory = await service.create_memory(content="Nothing sensitive yet.", owner_id=user.id)
-
-    updated = await service.update_memory(
-        memory.id, content="New number is 415-555-0132, call anytime."
-    )
-
-    assert "415-555-0132" not in updated.content
-    assert updated.memory_metadata["pii_redacted"] is True
-    assert "phone" in updated.memory_metadata["pii_categories"]
-
-
-@pytest.mark.asyncio
-async def test_create_memory_without_pii_is_not_flagged(db_session):
-    user = User(email="pii.clean@example.com", hashed_password="x", full_name="Clean")
-    db_session.add(user)
-    await db_session.flush()
-
-    service = PersistentMemoryService(db_session)
-    memory = await service.create_memory(content="User prefers dark mode.", owner_id=user.id)
-
-    assert "pii_redacted" not in memory.memory_metadata
-
-
-@pytest.mark.asyncio
-async def test_pii_redaction_disabled_via_settings(db_session, monkeypatch):
+def test_pii_redaction_disabled_via_settings(monkeypatch):
     from app.core import config
 
-    settings = config.get_settings()
-    monkeypatch.setattr(settings, "pii_redaction_enabled", False)
-
-    user = User(email=f"pii.off.{uuid.uuid4().hex}@example.com", hashed_password="x")
-    db_session.add(user)
-    await db_session.flush()
-
-    service = PersistentMemoryService(db_session)
-    memory = await service.create_memory(
-        content="Email me at jane@example.com please.", owner_id=user.id
+    monkeypatch.setattr(config.get_settings(), "pii_redaction_enabled", False)
+    doc = DocumentTextExtractor().extract(
+        "notes.txt", b"Email me at jane@example.com please.", "text/plain"
     )
 
-    assert "jane@example.com" in memory.content
-    assert "pii_redacted" not in memory.memory_metadata
+    assert "jane@example.com" in doc.text
+    assert "pii_redacted" not in doc.metadata

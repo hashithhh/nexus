@@ -24,7 +24,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from fastapi import Depends, Request, status
+from fastapi import Request, params, status
 
 from app.core.breaker import CircuitBreaker
 from app.core.config import get_settings
@@ -144,7 +144,7 @@ def _identity(request: Request) -> str:
     return f"ip:{client.host if client else 'unknown'}"
 
 
-def rate_limit(limit_name: str = "default", *, window_seconds: int = 60):
+def rate_limit(limit_name: str = "default", *, window_seconds: int = 60) -> params.Depends:
     """Build a dependency enforcing the named budget.
 
     ``limit_name`` selects the configured ceiling rather than hardcoding a
@@ -183,4 +183,4 @@ def rate_limit(limit_name: str = "default", *, window_seconds: int = 60):
             limit=verdict.limit,
         )
 
-    return Depends(dependency)
+    return params.Depends(dependency)

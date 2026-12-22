@@ -1,5 +1,9 @@
 # API Contracts (Phase 1)
 
+> December 2026 update · [Job and model operations](OPERATIONS.md) · [Evaluation and failure drill](EVIDENCE.md) · [Answer recovery](SSE_PROTOCOL.md#recovery-of-completed-answers)
+>
+> PostgreSQL now stores leased ingestion and attribution jobs, plus per-turn usage. The Activity page reads GET /api/v1/jobs and GET /api/v1/agents/activity. Optional overlays add local semantic inference and monitoring. Older deployment and scope notes below predate this update.
+
 Base URL: `http://localhost:8000`
 API prefix: `/api/v1`
 OpenAPI spec: [`http://localhost:8000/openapi.json`](http://localhost:8000/openapi.json)
@@ -153,14 +157,6 @@ for that.
 | DELETE | `/api/v1/documents/{id}` | 🔒 Delete document + chunks + embeddings |
 | POST | `/api/v1/documents/search` | 🔒 Semantic chunk search |
 
-## Memory (Phase 4)
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET/POST | `/api/v1/memories` | List / create |
-| GET/PATCH/DELETE | `/api/v1/memories/{id}` | Read / update / delete |
-| POST | `/api/v1/memories/search` | Semantic memory search |
-
 ## Attribution (Phase 6)
 
 Causal attribution — which retrieved chunk actually *caused* which sentence, as
@@ -171,15 +167,11 @@ error.
 
 Addressed by the **server's** turn id — the `message_id` on the SSE v2 envelope
 (see [SSE_PROTOCOL.md](SSE_PROTOCOL.md)), which the web client persists as
-`serverMessageId`. The client-generated message `id` will not work.
+`serverMessageId`. The synchronous `POST /api/v1/agents/query` also returns `message_id`. The client-generated message `id` will not work.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/v1/attribution/{message_id}` | 🔒 | Claims for one turn with their measured causes; owner-scoped (a foreign turn reads 404, not 403) |
-| POST | `/api/v1/attribution/{message_id}/replay` | 🔒 | Re-rank that turn's evidence under current weights and diff against the order it saw |
-| GET | `/api/v1/attribution/recalibration/status` | 🔒 admin | What has been measured and trained, and whether learned weights are live |
-| POST | `/api/v1/attribution/recalibration/train` | 🔒 admin | Run one training round now instead of waiting for the periodic trainer |
-| GET | `/api/v1/attribution/recalibration/benchmark` | 🔒 admin | Before/after retrieval quality across every measured turn |
 
 `GET /api/v1/attribution/{message_id}` →
 
@@ -216,58 +208,6 @@ Addressed by the **server's** turn id — the `message_id` on the SSE v2 envelop
 cause of that claim. `supported: false` means no retrieved chunk backs the
 sentence — the hallucination signal. `necessity` is the support lost when the
 chunk is removed; `sufficiency` is the support it provides alone.
-
-**Recalibration.** Two independent switches: `RECALIBRATION_TRAINING_ENABLED`
-(learn weights from measurements, default on) and `RECALIBRATION_ENABLED`
-(apply them to live ranking, default **off**). Training only writes versioned
-weight sets; a round that declines to train reports why rather than failing:
-
-```json
-{ "trained": false, "reason": "insufficient_samples",
-  "samples": 6, "positives": 3, "log_loss": 0.0, "version": null }
-```
-
-`reason` is `insufficient_samples` (below `RECALIBRATION_MIN_SAMPLES`),
-`single_class` (every sample carries the same label — nothing to learn), or
-`not_better_than_incumbent`.
-
-That last one is **hysteresis**, not a failure. A challenger is fit on a train
-split and judged against the incumbent on held-out rows; it only goes live if
-it wins by `RECALIBRATION_PROMOTION_MARGIN`. So `trained: true` with
-`promoted: false` means "good weights, stored and versioned, but live ranking
-did not move" — which is what stops one unlucky round from flipping ranking.
-
-**Replay.** `POST /attribution/{message_id}/replay?top_k=5` re-scores the
-chunks already stored for a turn and diffs the new order against the one the
-turn actually saw. Deterministic: no retrieval, no model calls. It ignores
-`RECALIBRATION_ENABLED` on purpose, so learned weights can be inspected before
-being switched on.
-
-```json
-{
-  "message_id": "…", "run_id": "…", "weights_version": 4,
-  "applied": true, "changed": true, "top_k": 5,
-  "entries": [
-    { "retrieval_id": "…", "filename": "solar.txt", "excerpt": "…",
-      "contributed": true, "original_rank": 2, "replayed_rank": 0,
-      "rank_delta": 2, "original_score": 0.51, "replayed_score": 0.88 }
-  ],
-  "contributors_total": 1,
-  "contributors_in_top_k_before": 0,
-  "contributors_in_top_k_after": 1,
-  "improvement": 1
-}
-```
-
-`rank_delta` is positive when a chunk moved up. `improvement` is the net causal
-chunks gained in the top *k*; negative is a regression. `applied: false` means
-nothing has been trained, so every delta is zero.
-
-**Benchmark.** `GET /attribution/recalibration/benchmark?top_k=5` aggregates
-that replay across every measured turn, scoring `precision_at_k`, `mrr` and
-`mean_contributor_rank` for the baseline and recalibrated orderings. Read-only
-and LLM-free. See [PHASE6_BENCHMARK.md](PHASE6_BENCHMARK.md) for the metric
-definitions and — importantly — what the numbers do *not* prove.
 
 ## Health & observability
 

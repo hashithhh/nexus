@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.encoders import jsonable_encoder
@@ -18,19 +19,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import CurrentUser, require_share_rights
-from app.api.routers.collab import manager
+from app.api.deps import CurrentUser
 from app.core.exceptions import NotFoundError
 from app.db.session import get_db
 from app.models.chat import ChatMessage, ChatSession
 from app.models.user import User
-from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.common import Message
 from app.schemas.sessions import (
     MessageListResponse,
     MessagesReplace,
     SessionCreate,
     SessionDetail,
+    SessionExport,
     SessionListResponse,
     SessionMessage,
     SessionRead,
@@ -48,12 +48,14 @@ def _to_wire(message: ChatMessage) -> SessionMessage:
         created = created.replace(tzinfo=UTC)
     return SessionMessage(
         id=message.id,
-        role=message.role,  # type: ignore[arg-type]
+        role=message.role,
         content=message.content,
         agentName=message.agent_name,
         modelUsed=message.model_used,
         error=message.error,
         interrupted=message.interrupted,
+        flagged=message.flagged,
+        flaggedCategories=message.flagged_categories,
         sources=message.sources,
         toolCalls=message.tool_calls,
         reasoning=message.reasoning,
@@ -72,6 +74,8 @@ def _to_row(session_id: uuid.UUID, message: SessionMessage) -> ChatMessage:
         model_used=message.modelUsed,
         error=message.error,
         interrupted=message.interrupted,
+        flagged=message.flagged,
+        flagged_categories=message.flaggedCategories,
         sources=message.sources,
         tool_calls=message.toolCalls,
         reasoning=message.reasoning,
@@ -98,7 +102,7 @@ async def _insert_or_reload(
         existing = (
             await db.execute(select(ChatSession).where(ChatSession.id == session.id))
         ).scalar_one_or_none()
-        if existing is None or existing.owner_id != owner_id:
+        if existing is None or existing.owner_id != owner_id or existing.deleted_at is not None:
             raise NotFoundError("Session not found") from None
         return existing
 
@@ -121,43 +125,6 @@ async def _owned_session(
     if session is None:
         raise NotFoundError("Session not found")
     return session
-
-
-async def _accessible_session(
-    session_id: uuid.UUID,
-    user: User,
-    db: AsyncSession,
-    *,
-    with_messages: bool = False,
-) -> ChatSession:
-    """A session the user may READ: their own, or one shared with a
-    workspace they belong to. Writes still go through _owned_session."""
-    stmt = select(ChatSession).where(
-        ChatSession.id == session_id,
-        ChatSession.deleted_at.is_(None),
-    )
-    if with_messages:
-        stmt = stmt.options(selectinload(ChatSession.messages))
-    session = (await db.execute(stmt)).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("Session not found")
-    if session.owner_id == user.id:
-        return session
-    if session.workspace_id is not None:
-        membership = (
-            await db.execute(
-                select(WorkspaceMember)
-                .join(Workspace, Workspace.id == WorkspaceMember.workspace_id)
-                .where(
-                    WorkspaceMember.workspace_id == session.workspace_id,
-                    WorkspaceMember.user_id == user.id,
-                    Workspace.deleted_at.is_(None),
-                )
-            )
-        ).scalar_one_or_none()
-        if membership is not None:
-            return session
-    raise NotFoundError("Session not found")
 
 
 @router.get("", response_model=SessionListResponse)
@@ -229,11 +196,8 @@ async def get_session(
     current_user: User = CurrentUser,
     db: AsyncSession = Depends(get_db),
 ) -> SessionDetail:
-    """Fetch one session with its full ordered message history.
-
-    Readable by the owner or by members of the workspace it's shared with.
-    """
-    session = await _accessible_session(session_id, current_user, db, with_messages=True)
+    """Fetch one session with its full ordered message history."""
+    session = await _owned_session(session_id, current_user, db, with_messages=True)
     return SessionDetail(
         id=session.id,
         title=session.title,
@@ -252,30 +216,13 @@ async def update_session(
     current_user: User = CurrentUser,
     db: AsyncSession = Depends(get_db),
 ) -> SessionRead:
-    """Rename, pin/unpin, or share/unshare a session (owner only)."""
+    """Rename or pin/unpin a session (owner only)."""
     session = await _owned_session(session_id, current_user, db)
     if payload.title is not None:
         session.title = payload.title
     if payload.pinned is not None:
         session.pinned = payload.pinned
-    share_event: tuple[uuid.UUID, str] | None = None
-    if "workspace_id" in payload.model_fields_set:
-        previous = session.workspace_id
-        if payload.workspace_id is not None:
-            await require_share_rights(db, current_user, payload.workspace_id)
-            share_event = (payload.workspace_id, "session_shared")
-        elif previous is not None:
-            share_event = (previous, "session_unshared")
-        session.workspace_id = payload.workspace_id
     await db.commit()
-    if share_event is not None:
-        target_ws, event_type = share_event
-        await manager.broadcast(
-            target_ws,
-            event_type,
-            {"sessionId": str(session.id), "title": session.title},
-            user={"id": str(current_user.id), "email": current_user.email},
-        )
     return SessionRead.model_validate(session)
 
 
@@ -371,34 +318,48 @@ async def replace_messages(
     return Message(message=f"Stored {len(payload.messages)} messages")
 
 
-@router.get("/{session_id}/export", response_model=None)
+@router.get(
+    "/{session_id}/export",
+    response_model=None,
+    responses={
+        200: {
+            "description": "The conversation as JSON or markdown, sent as an attachment.",
+            "model": SessionExport,
+            "content": {"text/markdown": {"schema": {"type": "string"}}},
+        }
+    },
+)
 async def export_session(
     session_id: uuid.UUID,
     format: str = Query(default="markdown", pattern="^(markdown|json)$"),
     current_user: User = CurrentUser,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse | PlainTextResponse:
-    """Download a conversation as markdown or JSON.
-
-    Available to anyone with read access (owner or workspace member).
-    """
-    session = await _accessible_session(session_id, current_user, db, with_messages=True)
+    """Download a conversation as markdown or JSON (owner only)."""
+    session = await _owned_session(session_id, current_user, db, with_messages=True)
     stem = (
         "".join(c if c.isalnum() or c in " -_" else "_" for c in session.title).strip()[:60]
         or "conversation"
     )
 
+    def disposition(extension: str) -> str:
+        # Header values must be Latin-1 encodable. Preserve Unicode via RFC 5987.
+        filename = f"{stem}.{extension}"
+        if filename.isascii():
+            return f'attachment; filename="{filename}"'
+        return f"""attachment; filename="conversation.{extension}"; filename*=UTF-8''{quote(filename)}"""
+
     if format == "json":
-        body = {
-            "id": str(session.id),
-            "title": session.title,
-            "created_at": session.created_at.isoformat(),
-            "updated_at": session.updated_at.isoformat(),
-            "messages": [_to_wire(m).model_dump() for m in session.messages],
-        }
+        body = SessionExport(
+            id=session.id,
+            title=session.title,
+            created_at=session.created_at,
+            updated_at=session.updated_at,
+            messages=[_to_wire(m) for m in session.messages],
+        )
         return JSONResponse(
             content=jsonable_encoder(body),
-            headers={"Content-Disposition": f'attachment; filename="{stem}.json"'},
+            headers={"Content-Disposition": disposition("json")},
         )
 
     lines = [f"# {session.title}", ""]
@@ -413,11 +374,11 @@ async def export_session(
             lines.append("")
             lines.append("**Sources:**")
             for s in wire.sources:
-                name = s.get("name") or s.get("title") or "source"
+                name = s.get("filename") or s.get("name") or s.get("title") or "source"
                 lines.append(f"- {name}")
         lines.append("")
     return PlainTextResponse(
         "\n".join(lines),
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{stem}.md"'},
+        headers={"Content-Disposition": disposition("md")},
     )

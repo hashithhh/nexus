@@ -8,6 +8,7 @@ module-level so they can be patched in tests.
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from typing import Any
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -24,7 +25,7 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 def _build_engine() -> AsyncEngine:
     settings = get_settings()
-    engine_kwargs = {
+    engine_kwargs: dict[str, Any] = {
         "echo": settings.database_echo,
         "pool_pre_ping": True,
         "future": True,
@@ -77,7 +78,8 @@ def reset_engine() -> None:
 
 
 async def dispose_engine() -> None:
-    global _engine
+    global _engine, _session_factory
+    _session_factory = None
     if _engine is not None:
         await _engine.dispose()
         _engine = None
@@ -97,3 +99,15 @@ async def create_database_schema() -> None:
 
     async with get_engine().begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # Local SQLite databases are bootstrapped without the PostgreSQL
+        # migration chain. create_all leaves existing tables untouched.
+        info = await conn.exec_driver_sql("PRAGMA table_info(chat_messages)")
+        columns = {row["name"] for row in info.mappings()}
+        if "flagged" not in columns:
+            await conn.exec_driver_sql(
+                "ALTER TABLE chat_messages ADD COLUMN flagged BOOLEAN NOT NULL DEFAULT 0"
+            )
+        if "flagged_categories" not in columns:
+            await conn.exec_driver_sql(
+                "ALTER TABLE chat_messages ADD COLUMN flagged_categories JSON"
+            )

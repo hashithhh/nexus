@@ -1,0 +1,87 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nexus.fullname" . }}-api
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      {{- include "nexus.selector" (dict "root" . "component" "api") | nindent 6 }}
+  strategy:
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        {{- include "nexus.selector" (dict "root" . "component" "api") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "nexus.waitForSchema" . | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "nexus.image" .Values.images.api }}
+          imagePullPolicy: {{ .Values.global.imagePullPolicy }}
+          # Migrations run in the per-revision Job, not on every pod start.
+          command:
+            - uvicorn
+            - app.main:app
+            - --host=0.0.0.0
+            - --port={{ .Values.api.port }}
+            - --timeout-keep-alive=15
+            - --workers={{ .Values.api.uvicornWorkers }}
+          ports:
+            - {name: http, containerPort: {{ .Values.api.port }}}
+          env:
+            {{- include "nexus.appEnv" . | nindent 12 }}
+          envFrom:
+            {{- include "nexus.appEnvFrom" . | nindent 12 }}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+            periodSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: tmp, emptyDir: {}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "nexus.fullname" . }}-api
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  selector:
+    {{- include "nexus.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .Values.api.port }}, targetPort: http}
+{{- if gt (int .Values.api.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "nexus.fullname" . }}-api
+  labels:
+    {{- include "nexus.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.api.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "nexus.selector" (dict "root" . "component" "api") | nindent 6 }}
+{{- end }}

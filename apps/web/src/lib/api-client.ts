@@ -65,30 +65,30 @@ async function request<T>(
 ): Promise<T> {
   const { body, headers = {}, noAuth = false } = opts;
 
+  const token = noAuth ? null : getTokenFromStorage();
   if (!noAuth) {
-    const token = getTokenFromStorage();
     if (token) {
       headers["Authorization"] = `Bearer ${token}`;
     }
   }
 
-  headers["Content-Type"] = "application/json";
+  if (!(body instanceof FormData)) headers["Content-Type"] = "application/json";
 
   let res = await fetch(`${API_BASE}${path}`, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
   });
 
   // Access tokens are short-lived; on 401 refresh once and retry.
-  if (res.status === 401 && !noAuth) {
-    const fresh = await refreshAccessToken();
+  if (res.status === 401 && !noAuth && path !== "/api/v1/auth/logout") {
+    const fresh = await refreshAccessToken(token);
     if (fresh) {
       headers["Authorization"] = `Bearer ${fresh}`;
       res = await fetch(`${API_BASE}${path}`, {
         method,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined,
       });
     }
   }
@@ -130,25 +130,36 @@ function getTokenFromStorage(): string | null {
  * new access token, or null when there is no usable refresh token (the
  * caller's original 401 then surfaces and the UI routes to login).
  */
-let refreshInFlight: Promise<string | null> | null = null;
+let refreshInFlight: { token: string; result: Promise<string | null> } | undefined;
+type TokenListener = (access: string | null, refresh: string | null) => void;
+let onTokensChanged: TokenListener | undefined;
 
-function refreshAccessToken(): Promise<string | null> {
-  if (!refreshInFlight) {
-    refreshInFlight = doRefresh().finally(() => {
-      refreshInFlight = null;
-    });
-  }
-  return refreshInFlight;
+export function observeTokenRefresh(listener: TokenListener) {
+  onTokensChanged = listener;
+}
+
+function refreshAccessToken(failedAccess = getTokenFromStorage()): Promise<string | null> {
+  // A response from a previous session must never replay under another account.
+  if (!failedAccess || failedAccess !== getTokenFromStorage()) return Promise.resolve(null);
+  if (refreshInFlight?.token === failedAccess) return refreshInFlight.result;
+  const result = doRefresh().finally(() => {
+    if (refreshInFlight?.result === result) refreshInFlight = undefined;
+  });
+  refreshInFlight = { token: failedAccess, result };
+  return result;
 }
 
 async function doRefresh(): Promise<string | null> {
-  let refreshToken: string | null = null;
+  let refreshToken: string | null;
   try {
     refreshToken = localStorage.getItem("refresh_token");
   } catch {
     return null;
   }
-  if (!refreshToken) return null;
+  if (!refreshToken) {
+    onTokensChanged?.(null, null);
+    return null;
+  }
 
   const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
     method: "POST",
@@ -162,8 +173,10 @@ async function doRefresh(): Promise<string | null> {
     // errors leave the tokens in place for the next attempt.
     if (res.status === 401 || res.status === 403) {
       try {
+        if (localStorage.getItem("refresh_token") !== refreshToken) return null;
         localStorage.removeItem("access_token");
         localStorage.removeItem("refresh_token");
+        onTokensChanged?.(null, null);
       } catch {
         /* storage unavailable */
       }
@@ -177,8 +190,10 @@ async function doRefresh(): Promise<string | null> {
   } | null;
   if (!data?.access_token || !data?.refresh_token) return null;
   try {
+    if (localStorage.getItem("refresh_token") !== refreshToken) return null;
     localStorage.setItem("access_token", data.access_token);
     localStorage.setItem("refresh_token", data.refresh_token);
+    onTokensChanged?.(data.access_token, data.refresh_token);
   } catch {
     /* storage unavailable */
   }
@@ -205,7 +220,7 @@ export const api = {
 /*  Streaming (SSE over fetch)                                                 */
 /* -------------------------------------------------------------------------- */
 
-/** A retrieved reference attached to an answer (document, web, or memory). */
+/** A retrieved reference attached to an answer. "memory" appears only in old sessions. */
 export interface SourceRef {
   index?: number;
   kind?: "document" | "web" | "memory";
@@ -391,7 +406,7 @@ async function streamPost(
   });
 
   if (res.status === 401) {
-    const fresh = await refreshAccessToken();
+    const fresh = await refreshAccessToken(token);
     if (fresh) {
       headers["Authorization"] = `Bearer ${fresh}`;
       res = await fetch(`${API_BASE}${path}`, {
@@ -416,16 +431,41 @@ async function streamPost(
     );
   }
 
-  const reader = res.body.getReader();
+  let reader = res.body.getReader();
+  let received = 0;
+  let messageId = "";
+  let resumed = false;
+  async function recover() {
+    if (resumed || !received || !messageId || signal?.aborted) return false;
+    resumed = true;
+    const replay = await fetch(
+      `${API_BASE}${path}/${encodeURIComponent(messageId)}?after=${received}`,
+      { headers, signal, cache: "no-store" },
+    );
+    if (!replay.ok || !replay.body) return false;
+    reader = replay.body.getReader();
+    return true;
+  }
   const decoder = new TextDecoder();
   let buffer = "";
 
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
+    const { done, value } = await reader.read().catch(() => ({
+      done: true as const, value: undefined,
+    }));
+    if (done) {
+      if (signal?.aborted) return;
+      if (await recover()) {
+        buffer = "";
+        decoder.decode();
+        continue;
+      }
+      throw new Error("The response ended early. Please try again.");
+    }
     buffer += decoder.decode(value, { stream: true });
 
-    // SSE events are separated by a blank line.
+    // Normalize after appending so a split CRLF pair stays intact.
+    buffer = buffer.replace(/\r\n/g, "\n");
     let boundary: number;
     while ((boundary = buffer.indexOf("\n\n")) !== -1) {
       const raw = buffer.slice(0, boundary);
@@ -434,13 +474,18 @@ async function streamPost(
       let eventName = "message";
       let data = "";
       for (const line of raw.split("\n")) {
-        if (line.startsWith("event: ")) eventName = line.slice(7).trim();
-        else if (line.startsWith("data: ")) data += line.slice(6);
+        if (line.startsWith("event:")) eventName = line.slice(6).trim();
+        else if (line.startsWith("data:")) data += line.slice(5).trimStart() + "\n";
       }
       if (!data) continue;
 
+      let parsed: RawEvent;
       try {
-        const parsed = JSON.parse(data) as RawEvent;
+        parsed = JSON.parse(data) as RawEvent;
+      } catch {
+        throw new Error("Invalid response from the agent. Please try again.");
+      }
+      if (parsed && typeof parsed === "object") {
         // SSE v2 wraps fields in a {type, timestamp, session_id,
         // message_id, payload} envelope; older backends send fields flat.
         const raw =
@@ -451,6 +496,10 @@ async function streamPost(
             : parsed;
         const event = normalizeEvent(eventName, raw);
         if (event) {
+          if (event.type === "delta" && typeof parsed.message_id === "string") {
+            messageId = parsed.message_id;
+            received++;
+          }
           onEvent(event, {
             messageId:
               typeof parsed.message_id === "string"
@@ -461,9 +510,11 @@ async function streamPost(
                 ? parsed.session_id
                 : undefined,
           });
+          if (event.type === "done" || event.type === "error") {
+            await reader.cancel().catch(() => undefined);
+            return;
+          }
         }
-      } catch {
-        // Malformed event — skip rather than kill the stream.
       }
     }
   }

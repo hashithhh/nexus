@@ -44,3 +44,40 @@ async def test_metrics_exposed(client):
     response = await client.get("/metrics")
     assert response.status_code == 200
     assert "text/plain" in response.headers.get("content-type", "")
+    assert "http_requests_in_progress" in response.text
+    assert "nexus_jobs_total" in response.text
+    await client.get("/never-label-this-path")
+    scraped = (await client.get("/metrics")).text
+    assert "__unmatched__" in scraped
+    assert "never-label-this-path" not in scraped
+
+
+@pytest.mark.asyncio
+async def test_traced_browser_preflight_with_included_routers(monkeypatch):
+    from unittest.mock import patch
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.config import get_settings
+    from app.main import create_app
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "enable_otel", True)
+    with (
+        patch("opentelemetry.trace.set_tracer_provider"),
+        patch("opentelemetry.sdk.trace.export.BatchSpanProcessor"),
+    ):
+        traced = create_app()
+    async with AsyncClient(transport=ASGITransport(app=traced), base_url="http://test") as browser:
+        origin = settings.cors_origins_list[0]
+        response = await browser.options(
+            "/api/v1/auth/register",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            },
+        )
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] == origin
+        assert (await browser.get("/api/v1/jobs")).status_code == 401

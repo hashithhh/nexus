@@ -9,8 +9,9 @@ from app.models.attribution import (
 )
 from app.models.audit import AuditLog
 from app.models.chat import ChatMessage, ChatSession
-from app.models.rag import Chunk, Document, Embedding, Memory
-from app.models.recalibration import RetrievalDocumentPrior, RetrievalWeightSet
+from app.models.job import Job, JobEvent
+from app.models.rag import Chunk, Document, Embedding
+from app.models.usage import TurnUsage
 from app.models.user import User, UserRole
 from app.models.workspace import Workspace, WorkspaceMember, WorkspaceRole
 
@@ -25,9 +26,9 @@ __all__ = [
     "Chunk",
     "Document",
     "Embedding",
-    "Memory",
-    "RetrievalDocumentPrior",
-    "RetrievalWeightSet",
+    "Job",
+    "JobEvent",
+    "TurnUsage",
     "User",
     "UserRole",
     "Workspace",

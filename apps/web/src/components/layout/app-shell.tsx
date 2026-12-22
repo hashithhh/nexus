@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
@@ -42,7 +42,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Persisted prefs apply only after mount so SSR and first paint match.
   const collapsed = mounted && sidebarCollapsed;
   const isChatRoute = pathname.startsWith("/chat");
-  const showContextPanel = isChatRoute && mounted && contextPanelOpen;
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const screen = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setWide(screen.matches);
+    sync();
+    screen.addEventListener("change", sync);
+    return () => screen.removeEventListener("change", sync);
+  }, []);
+  const showContextPanel = pathname.startsWith("/chat/") && wide && contextPanelOpen;
 
   useShortcut(
     "mod+n",
@@ -51,12 +59,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useShortcut(
     "]",
     useCallback(() => {
-      if (isChatRoute) toggleContextPanel();
-    }, [isChatRoute, toggleContextPanel]),
+      if (isChatRoute && wide) toggleContextPanel();
+    }, [isChatRoute, wide, toggleContextPanel]),
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-dvh overflow-hidden bg-background">
       <aside
         className={cn(
           "hidden shrink-0 border-r bg-surface transition-[width] duration-200 ease-out md:block",
