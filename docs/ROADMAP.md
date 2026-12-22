@@ -8,7 +8,7 @@
 - **Sources that disagree.** A sentence counts as supported when any passage supports it, even if another passage contradicts it.
 - **Checks come after the answer.** The answer appears first. Verdicts follow once a background worker finishes.
 - **No token streaming.** The full answer passes the safety check before any of it is sent.
-- **Short test documents.** Answers were measured on invented documents of about a page. Long documents are not measured.
+- **Small answer tests.** Most answers were measured on invented documents of about a page. The [long-document test](EVIDENCE.md#long-documents) has 24 questions about well-known texts.
 - **No production use.** Every measurement comes from one laptop or a local cluster.
 
 ## Next

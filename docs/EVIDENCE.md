@@ -1,5 +1,8 @@
 # Nexus engineering evidence
 
+Some records name the revision they ran on. Those revisions come from private
+development branches and are not in this repository.
+
 ## Kubernetes and KEDA
 
 [Chart](../deploy/helm/nexus) · [Chart README](../deploy/helm/nexus/README.md) · [Burst samples](evidence/k8s/keda-burst.json)
@@ -210,13 +213,13 @@ Raw runs: [before](evidence/quality/heldout2-live-follow-up-before.json),
 [after](evidence/quality/heldout2-live-follow-up.json),
 [first questions](evidence/quality/heldout2-live.json). The fault was found with
 the sample PDFs, not with this set. The documents are short and each question
-asks for one fact, so this does not show quality on long documents.
+asks for one fact. See [long documents](#long-documents) for a harder test.
 
 **Context size.** The prompt now holds up to 1,500 tokens of passages instead of
 600. On the earlier held-out set this made no measurable difference: 20 of 20
 facts and 5 of 5 refusals [before](evidence/quality/heldout-live-small-context.json)
 and [after](evidence/quality/heldout-live-large-context.json). It is there for
-longer documents, which are not measured yet.
+longer documents.
 
 ```bash
 python -m evals.heldout --live --follow-up --gateway-url http://127.0.0.1:8080
@@ -258,6 +261,50 @@ yet produced a token were served by Ollama with no client-visible error.
 
 These runs measure the gateway's scheduling on shared hardware. They say
 nothing about answer quality.
+
+## Long documents
+
+Five software licences, 17,699 words in total, with 19 questions that they
+answer and five that they do not. The local 4B model answered, on 2026-12-22.
+
+| Measure | Result |
+| --- | ---: |
+| Passage with the answer reached the model | 19/19 |
+| Correct answers, read by hand | 17/19 |
+| Correct answers, matched by spelling | 18/19 |
+| Unanswerable questions refused | 4/5 |
+| Sentences in answers marked as supported | 13/19 |
+
+Both misses had the right passage. One answer was a refusal. The other quoted
+the ten-line limit and then said there was none, so the spelling check counted
+it as correct. The question that should have been refused was who wrote the
+Mozilla Public License: the model named its steward. The checker confirmed none
+of the four correct answers about the Apache licence, which is the caution
+described under [claim checks](#claim-checks).
+
+These licences are famous, so the model may know them already, and the person
+who built Nexus wrote the questions. An earlier trial of the same questions,
+which was not saved, gave 16 correct answers.
+[Raw run](evidence/quality/long-documents-live.json).
+
+```bash
+python -m evals.long_documents --live --gateway-url http://127.0.0.1:8080
+```
+
+## Uploads in the background
+
+The website used to hold the upload request open until every passage was
+embedded. It now queues the work and checks on it. One 506 KB text file
+(80,590 words), one run each on the same laptop, with real embeddings and
+PostgreSQL (2026-12-22):
+
+| Upload | Request held open | Document ready | Slowest other request meanwhile |
+| --- | ---: | ---: | ---: |
+| Direct | 6.40 s | 6.4 s | 113 ms |
+| Queued | **0.10 s** | 6.7 s | 23 ms |
+
+The document is not ready any sooner. The page is free while it is processed,
+and the job survives a lost connection or a stopped worker.
 
 ## Worker crash recovery
 
