@@ -31,7 +31,7 @@ export type AgentQueryResponse = Schemas["AgentQueryResponse"];
 
 export type ChunkRead = Schemas["ChunkRead"];
 export type DocumentRead = Schemas["DocumentRead"];
-export type DocumentUploadResponse = Schemas["DocumentUploadResponse"];
+export type Job = Schemas["JobOut"];
 export type DocumentSearchRequest = Schemas["DocumentSearchRequest"];
 export type DocumentSearchResult = Schemas["DocumentSearchResult"];
 export type DocumentSearchResponse = Schemas["DocumentSearchResponse"];

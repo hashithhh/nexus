@@ -113,7 +113,7 @@ export default function KnowledgePage() {
       </header>
 
       <UploadZone onUploaded={onUploaded} />
-      <Link href="/activity" className="inline-flex text-sm text-primary hover:underline">Queue a background upload or check progress →</Link>
+      <Link href="/activity" className="inline-flex text-sm text-primary hover:underline">See progress in Activity →</Link>
 
       <section className="mt-6" aria-label="Search the knowledge base">
         <form
@@ -231,7 +231,7 @@ export default function KnowledgePage() {
           <EmptyState
             icon={Library}
             title="No documents yet"
-            description="Upload research papers, notes, or docs above — Nexus chunks and embeds them for grounded answers."
+            description="Upload papers, notes or reports above, then ask about them in a chat."
           />
         ) : visibleDocs.length === 0 ? (
           <p className="py-6 text-center text-[13px] text-subtle">

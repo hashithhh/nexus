@@ -26,6 +26,12 @@ from app.services.jobs import ACTIVE, admit, owner_admission_lock, stop_job
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
+class QueueUnavailable(ValidationError):
+    """The web app falls back to a direct upload when it sees this code."""
+
+    code = "queue_unavailable"
+
+
 class JobOut(APIModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
@@ -48,7 +54,7 @@ async def queue_document(
 ) -> JobOut:
     """Only extracted text after configured redaction can enter a job."""
     if db.get_bind().dialect.name != "postgresql":
-        raise ValidationError(
+        raise QueueUnavailable(
             "Queued ingestion requires PostgreSQL. Use the synchronous upload endpoint."
         )
     owner = user.id

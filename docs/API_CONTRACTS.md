@@ -152,7 +152,7 @@ for that.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/v1/documents?limit&offset` | 🔒 List owner's documents with `chunk_count` (no chunk bodies) |
-| POST | `/api/v1/documents/upload` | 🔒 Ingest a PDF/TXT/MD (multipart, up to 16 MB; larger requests get 413); stores `size` + `page_count` in metadata |
+| POST | `/api/v1/documents/upload` | 🔒 Direct upload. The web app uses `/jobs/ingest` and falls back to this when the API has no queue. Ingest a PDF/TXT/MD (multipart, up to 16 MB; larger requests get 413); stores `size` + `page_count` in metadata |
 | GET | `/api/v1/documents/{id}` | 🔒 One document with its chunks |
 | DELETE | `/api/v1/documents/{id}` | 🔒 Delete document + chunks + embeddings |
 | POST | `/api/v1/documents/search` | 🔒 Semantic chunk search |

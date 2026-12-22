@@ -24,7 +24,6 @@ interface Attachment {
   id: string;
   name: string;
   status: "uploading" | "done" | "error";
-  chunkCount?: number;
 }
 
 interface ComposerProps {
@@ -83,17 +82,11 @@ export function Composer({
         { id, name: file.name, status: "uploading" },
       ]);
       try {
-        const result = await uploadDocument(file);
+        await uploadDocument(file);
         setAttachments((prev) =>
-          prev.map((a) =>
-            a.id === id
-              ? { ...a, status: "done", chunkCount: result.chunk_count }
-              : a,
-          ),
+          prev.map((a) => (a.id === id ? { ...a, status: "done" } : a)),
         );
-        toast.success(`${file.name} added to knowledge base`, {
-          description: `${result.chunk_count} chunks embedded — Nexus can now cite it.`,
-        });
+        toast.success(`${file.name} is ready`);
       } catch (err) {
         setAttachments((prev) =>
           prev.map((a) => (a.id === id ? { ...a, status: "error" } : a)),
@@ -125,11 +118,6 @@ export function Composer({
                 <FileText className="h-3 w-3 text-muted-foreground" />
               )}
               <span className="max-w-[180px] truncate">{attachment.name}</span>
-              {attachment.status === "done" && (
-                <span className="text-subtle">
-                  {attachment.chunkCount} chunks
-                </span>
-              )}
               <button
                 disabled={attachment.status === "uploading"}
                 aria-label={`Dismiss ${attachment.name}`}

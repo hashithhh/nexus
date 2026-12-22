@@ -82,7 +82,7 @@ stateless and never touches either.
 
 | Work | Where it runs | Why there |
 | --- | --- | --- |
-| Queued ingestion (`POST /jobs/ingest`) | Job workers | Large documents should not hold an HTTP request open. |
+| Uploads (`POST /jobs/ingest`) | Job workers | The API reads the text and queues the rest, so a large document does not hold a request open. The web app checks the job until the document is ready. |
 | Attribution analysis | Job workers | Scoring every claim against every chunk is the slowest step and only observes the answer. |
 | Attribution capture | `asyncio` task in the API process | Snapshotting the answer and its retrieval is cheap; it then enqueues the analysis job. |
 

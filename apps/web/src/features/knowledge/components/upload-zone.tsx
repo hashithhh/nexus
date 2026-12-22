@@ -27,11 +27,9 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
         ),
       );
       try {
-        const result = await uploadDocument(item.file);
+        await uploadDocument(item.file);
         setPending((prev) => prev.filter((p) => p.id !== item.id));
-        toast.success(`${item.file.name} processed`, {
-          description: `${result.chunk_count} chunks · ${result.embedding_model}`,
-        });
+        toast.success(`${item.file.name} is ready`);
         onUploaded();
       } catch (err) {
         const message = err instanceof Error ? err.message : "Upload failed";
@@ -40,9 +38,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
             p.id === item.id ? { ...p, status: "failed", error: message } : p,
           ),
         );
-        toast.error(`Couldn't process ${item.file.name}`, {
-          description: message,
-        });
+        toast.error(`Couldn't process ${item.file.name}`);
       }
     },
     [onUploaded],
@@ -91,8 +87,7 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
             <Loader2 className="h-6 w-6 animate-spin text-primary" />
             <p className="text-[13px] text-muted-foreground">
               Processing {uploadingCount}{" "}
-              {uploadingCount === 1 ? "document" : "documents"} — chunking and
-              embedding…
+              {uploadingCount === 1 ? "document" : "documents"} in the background…
             </p>
           </>
         ) : (
@@ -102,11 +97,11 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
             </div>
             <p className="text-[13px] font-medium">
               {isDragActive
-                ? "Drop to ingest"
+                ? "Drop to upload"
                 : "Drop documents or click to browse"}
             </p>
             <p className="text-[11px] text-subtle">
-              PDF, TXT, Markdown — chunked, embedded, and ready to cite
+              PDF, TXT or Markdown, up to 16 MB
             </p>
           </>
         )}
@@ -130,6 +125,11 @@ export function UploadZone({ onUploaded }: { onUploaded: () => void }) {
               <span className="min-w-0 flex-1 truncate text-[12px]">
                 {item.file.name}
               </span>
+              {item.error && (
+                <span className="min-w-0 truncate text-[11px] text-destructive">
+                  {item.error}
+                </span>
+              )}
               <span className="font-mono text-[10px] text-subtle">
                 {formatBytes(item.file.size)}
               </span>

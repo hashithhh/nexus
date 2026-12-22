@@ -1,53 +1,57 @@
 /**
- * Document upload — multipart, so it bypasses the JSON api client.
- * Matches POST /api/v1/documents/upload (file + optional metadata JSON).
+ * Document upload. The server reads the file, queues the slow part (embedding)
+ * for a background worker, and answers at once. This waits for that job.
  */
-import {
-  ApiClientError,
-  getTokenFromStorage,
-  refreshAccessToken,
-} from "@/lib/api-client";
-import type { DocumentUploadResponse } from "@/lib/api-types";
+import { api, ApiClientError } from "@/lib/api-client";
+import type { Job } from "@/lib/api-types";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const FIRST_CHECK_MS = 300;
+const SLOWEST_CHECK_MS = 3_000;
+const GIVE_UP_MS = 10 * 60_000;
+/** Status checks that may fail in a row, such as during a short network drop. */
+const MAX_FAILED_CHECKS = 5;
 
-export async function uploadDocument(
-  file: File,
-  metadata?: Record<string, unknown>,
-): Promise<DocumentUploadResponse> {
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Resolves once the document can be searched. */
+export async function uploadDocument(file: File): Promise<void> {
   const form = new FormData();
   form.append("file", file);
-  if (metadata) form.append("metadata", JSON.stringify(metadata));
+  let job: Job;
+  try {
+    job = await api.post<Job>("/api/v1/jobs/ingest", form, {
+      headers: { "Idempotency-Key": crypto.randomUUID() },
+    });
+  } catch (error) {
+    // Local development on SQLite has no queue.
+    if (error instanceof ApiClientError && error.code === "queue_unavailable") {
+      await api.post("/api/v1/documents/upload", form);
+      return;
+    }
+    throw error;
+  }
+  await finished(job);
+}
 
-  const headers: Record<string, string> = {};
-  const token = getTokenFromStorage();
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-
-  let res = await fetch(`${API_BASE}/api/v1/documents/upload`, {
-    method: "POST",
-    headers,
-    body: form,
-  });
-
-  if (res.status === 401) {
-    const fresh = await refreshAccessToken(token);
-    if (fresh) {
-      headers["Authorization"] = `Bearer ${fresh}`;
-      res = await fetch(`${API_BASE}/api/v1/documents/upload`, {
-        method: "POST",
-        headers,
-        body: form,
-      });
+async function finished(job: Job): Promise<void> {
+  const deadline = Date.now() + GIVE_UP_MS;
+  let delay = FIRST_CHECK_MS;
+  let failedChecks = 0;
+  while (job.state === "queued" || job.state === "running") {
+    if (Date.now() > deadline) {
+      throw new Error("Still processing. Follow this file in Activity.");
+    }
+    await wait(delay);
+    delay = Math.min(delay * 1.5, SLOWEST_CHECK_MS);
+    try {
+      job = await api.get<Job>(`/api/v1/jobs/${job.id}`);
+      failedChecks = 0;
+    } catch (error) {
+      if (++failedChecks >= MAX_FAILED_CHECKS) throw error;
     }
   }
-
-  if (!res.ok) {
-    const err = await res
-      .json()
-      .catch(() => ({ error: { code: "unknown", message: res.statusText } }));
-    const error = err?.error ?? { code: "unknown", message: res.statusText };
-    throw new ApiClientError(res.status, error.code, error, error.message);
+  if (job.state === "cancelled") throw new Error("This upload was cancelled.");
+  if (job.state !== "completed") {
+    throw new Error("Nexus couldn't process this file. Try again.");
   }
-
-  return res.json() as Promise<DocumentUploadResponse>;
 }

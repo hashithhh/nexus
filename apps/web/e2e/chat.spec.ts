@@ -109,7 +109,7 @@ test("starts from the sample documents when the library is empty", async ({
   await page.reload();
   const uploads: string[] = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/documents/upload")) {
+    if (request.url().endsWith("/jobs/ingest")) {
       uploads.push(request.postData() ?? "");
     }
   });

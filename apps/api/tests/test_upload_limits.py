@@ -55,3 +55,14 @@ def test_every_upload_route_gets_the_same_text_checks(monkeypatch) -> None:
     monkeypatch.setattr(extractors, "MAX_TEXT_CHARS", 10)
     with pytest.raises(ValidationError, match="too much text"):
         DocumentTextExtractor().extract("long.txt", b"eleven chars")
+
+
+async def test_the_web_app_can_tell_that_there_is_no_queue(client) -> None:
+    account = {"email": "queue@example.com", "password": "SuperSecret-123"}
+    token = (await client.post("/api/v1/auth/register", json=account)).json()["access_token"]
+    response = await client.post(
+        "/api/v1/jobs/ingest",
+        files={"file": ("a.txt", b"hello", "text/plain")},
+        headers={"idempotency-key": str(uuid.uuid4()), "authorization": f"Bearer {token}"},
+    )
+    assert response.json()["error"]["code"] == "queue_unavailable"

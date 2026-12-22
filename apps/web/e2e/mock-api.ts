@@ -224,6 +224,14 @@ export async function mockApi(
       jobs.unshift({id:"j-"+(jobs.length+1),kind:"ingest",state:"queued",attempts:0,created_at:now});
       return json(202,jobs[0]);
     }
+    if (path.startsWith("/jobs/") && method==="GET") {
+      // A worker takes the job on the first status check and finishes by the next.
+      const job=jobs.find(j=>j.id===path.split("/")[2]);
+      if (!job) return json(404,{});
+      if (job.state==="running") { job.state="completed"; documents=[DOCUMENT]; }
+      if (job.state==="queued") job.state="running";
+      return json(200,{...job,document_id:job.state==="completed"?DOCUMENT.id:null});
+    }
     if (path.startsWith("/jobs/") && method==="POST") {
       const job=jobs.find(j=>j.id===path.split("/")[2]);
       if (!job) return json(404,{});
