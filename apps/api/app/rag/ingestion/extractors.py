@@ -95,3 +95,11 @@ class DocumentTextExtractor:
         text = re.sub(r"[ \t]+", " ", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
+
+
+def document_heading(text: str) -> str | None:
+    """The first line when it reads like a title. A claim check needs it: a
+    sentence deep in a report rarely repeats which report it belongs to."""
+    first = next((line.strip(" #\t") for line in text.splitlines() if line.strip(" #\t")), "")
+    is_title = 3 <= len(first) <= 120 and not first.endswith((".", ",", ";"))
+    return first if is_title and any(c.isalpha() for c in first) else None

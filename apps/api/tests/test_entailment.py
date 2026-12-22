@@ -18,6 +18,7 @@ from app.attribution.engine import CausalAttributionEngine
 from app.attribution.entailment import EntailmentModel, split_sentences
 from app.core.config import get_settings, reset_settings_cache
 from app.models.attribution import AttributionRetrieval
+from app.rag.ingestion.extractors import document_heading
 
 INSTALLED = Path(get_settings().minilm_dir).expanduser() / "entailment"
 
@@ -63,6 +64,47 @@ def test_a_claim_may_need_two_neighbouring_sentences() -> None:
     model = StubModel({"Ana runs the lab. She was hired in May.": (0.0, 0.9)})
     result = model.judge("Ana was hired in May.", ["Ana runs the lab. She was hired in May."], full)
     assert result.verdict == "supported"
+
+
+def test_the_model_is_told_which_document_a_sentence_is_from() -> None:
+    model = StubModel({"Larkspur study: 187 people finished.": (0.0, 0.9)})
+    result = model.judge(
+        "187 people finished the Larkspur study.",
+        ["187 people finished."],
+        full,
+        ["Larkspur study"],
+    )
+    assert (result.verdict, result.evidence) == ("supported", "187 people finished.")
+
+
+async def test_a_year_in_the_title_counts_as_a_number_in_the_source(
+    db_session, monkeypatch
+) -> None:
+    model = StubModel({"Bridge report 2026: The plate reached 11 percent.": (0.0, 0.9)})
+    monkeypatch.setattr(engine_module, "get_entailment_model", lambda: model)
+    passage = AttributionRetrieval(
+        id=uuid.uuid4(),
+        content="The plate reached 11 percent.",
+        document_title="scan.pdf",
+        heading="Bridge report 2026",
+    )
+    (scored,) = await CausalAttributionEngine(db_session).score(
+        "The plate reached 11 percent in the 2026 report.", [passage]
+    )
+    assert scored.supported
+
+
+@pytest.mark.parametrize(
+    ("text", "heading"),
+    [
+        ("\n# Larkspur sleep study\n\nBody.", "Larkspur sleep study"),
+        ("The trial began in May and ended in June.\nMore text.", None),
+        ("---\n2026\n", None),
+        ("", None),
+    ],
+)
+def test_the_first_line_is_a_heading_only_when_it_reads_like_one(text, heading) -> None:
+    assert document_heading(text) == heading
 
 
 def test_sentences_from_different_passages_are_never_joined() -> None:

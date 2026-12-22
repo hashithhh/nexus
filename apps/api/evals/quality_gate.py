@@ -274,7 +274,10 @@ async def run(
                 if kind == "answerable":
                     retrievals = [
                         AttributionRetrieval(
-                            id=uuid.uuid4(), content=c.content, document_title=filename(c)
+                            id=uuid.uuid4(),
+                            content=c.content,
+                            document_title=filename(c),
+                            heading=c.metadata.get("heading"),
                         )
                         for c in chunks
                     ]

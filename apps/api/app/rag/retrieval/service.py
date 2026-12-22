@@ -19,7 +19,7 @@ from app.core.exceptions import NotFoundError, ValidationError
 from app.models.rag import Chunk, Document, Embedding
 from app.rag.chunking.recursive import RecursiveTextChunker
 from app.rag.embeddings.service import EmbeddingService
-from app.rag.ingestion.extractors import DocumentTextExtractor, ExtractedDocument
+from app.rag.ingestion.extractors import DocumentTextExtractor, ExtractedDocument, document_heading
 from app.rag.vector_backend import (
     LodestoneClient,
     default_client,
@@ -94,7 +94,11 @@ class RetrievalService:
         checksum: str,
         metadata: dict[str, Any],
     ) -> Document:
-        combined_metadata = {**metadata, **extracted.metadata}
+        combined_metadata = {
+            **metadata,
+            **extracted.metadata,
+            "heading": document_heading(extracted.text),
+        }
         document = Document(
             owner_id=owner_id,
             filename=filename,

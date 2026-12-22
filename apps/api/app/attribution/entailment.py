@@ -8,7 +8,8 @@ contradicts it, or does neither.
 The model is ``cross-encoder/nli-deberta-v3-xsmall`` (Apache-2.0), 8-bit ONNX,
 87 MB, on CPU. ``scripts/fetch_semantic.py`` downloads the pinned files. The
 thresholds were chosen on SciFact's training split and on
-``evals/claim_probes.json``, never on ``evals/heldout.json``.
+``evals/claim_probes.json``. Adding the document name was chosen on
+``evals/heldout.json``. ``evals/heldout2.json`` was never used to choose anything.
 """
 
 from __future__ import annotations
@@ -113,8 +114,20 @@ class EntailmentModel:
                 result[i] = (float(row[_CONTRADICTION]), float(row[_ENTAILMENT]))
         return result
 
-    def judge(self, claim: str, passages: list[str], overlap: Callable[[str], float]) -> Judgement:
-        """Verdict for ``claim``. ``overlap`` is the share of its terms in a text."""
+    def judge(
+        self,
+        claim: str,
+        passages: list[str],
+        overlap: Callable[[str], float],
+        names: list[str] | None = None,
+    ) -> Judgement:
+        """Verdict for ``claim``. ``overlap`` is the share of its terms in a text.
+
+        ``names`` says which document each passage is from. Answers often name
+        it ("187 people completed the Larkspur study") where the sentence that
+        proves them does not, and the model rejects a claim that says more than
+        its source.
+        """
         singles: list[_Window] = []
         doubles: list[_Window] = []
         for index, passage in enumerate(passages):
@@ -129,7 +142,15 @@ class EntailmentModel:
         # cost about twice as much, are only read when none does.
         for group in (singles, doubles):
             windows = sorted(group, key=lambda w: -w.overlap)[:MAX_WINDOWS]
-            scored = self.scores([(w.text, claim) for w in windows])
+            scored = self.scores(
+                [
+                    (
+                        f"{names[w.passage]}: {w.text}" if names and names[w.passage] else w.text,
+                        claim,
+                    )
+                    for w in windows
+                ]
+            )
             for window, (contradiction, entailment) in zip(windows, scored, strict=True):
                 if entailment > best[0]:
                     best = (entailment, window)

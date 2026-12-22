@@ -1,9 +1,10 @@
 """Held-out check of retrieval, answers and claim verdicts on longer documents.
 
-    python -m evals.heldout --embedder minilm --check entailment --out report.json
+    python -m evals.heldout --set heldout2 --check entailment --out report.json
 
-``heldout.json`` was committed before any claim checker scored it. Six longer
-documents, two of which disagree with each other, are ingested together. Each
+Each set was committed before the checker it tests was run on it. ``heldout``
+has since been used to choose a fix, so only ``heldout2`` still tests that fix.
+Longer documents, two of which disagree with each other, are ingested together. Each
 question runs through the production path, then five claims about it are judged
 twice: against the passages that question retrieved, and against the whole
 source document. The second run removes retrieval from the result.
@@ -31,14 +32,13 @@ if TYPE_CHECKING:
     from app.models.attribution import AttributionRetrieval
 
 HERE = Path(__file__).resolve().parent
-HELDOUT = HERE / "heldout.json"
-DOCUMENTS = HERE / "heldout_docs"
 
 
-def golden() -> dict[str, Any]:
+def golden(name: str) -> dict[str, Any]:
     """The held-out set in the shape the quality gate runs."""
-    data = json.loads(HELDOUT.read_text())
-    documents = {path.name: path.read_text() for path in sorted(DOCUMENTS.glob("*.md"))}
+    data = json.loads((HERE / f"{name}.json").read_text())
+    folder = HERE / f"{name}_docs"
+    documents = {path.name: path.read_text() for path in sorted(folder.iterdir())}
     # The gate wants an off-topic claim per document. It is not reported here.
     return {**data, "documents": documents, "off_topic_claims": dict.fromkeys(documents, "None.")}
 
@@ -65,8 +65,9 @@ def tally(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
 async def run(args: argparse.Namespace) -> dict[str, Any]:
     from app.core.config import get_settings
     from app.models.attribution import AttributionRetrieval
+    from app.rag.ingestion.extractors import document_heading
 
-    data = golden()
+    data = golden(args.set)
     rows: list[dict[str, Any]] = []
     evidence_found: dict[str, bool] = {}
     context_chars: list[int] = []
@@ -85,7 +86,15 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         text = " ".join(" ".join(r.content.split()) for r in retrievals)
         evidence_found[question_id] = case["evidence"] in text
         context_chars.append(sum(len(r.content) for r in retrievals))
-        whole = [AttributionRetrieval(id=uuid.uuid4(), content=data["documents"][case["source"]])]
+        document = data["documents"][case["source"]]
+        whole = [
+            AttributionRetrieval(
+                id=uuid.uuid4(),
+                content=document,
+                document_title=case["source"],
+                heading=document_heading(document),
+            )
+        ]
         for claim in data["claims"]:
             if claim["question_id"] == question_id:
                 rows.append(
@@ -111,7 +120,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "claim_check": args.check,
         "context_token_budget": settings.rag_context_token_budget,
         "compression_token_budget": settings.rag_compression_token_budget,
-        "heldout_sha256": hashlib.sha256(HELDOUT.read_bytes()).hexdigest(),
+        "heldout_sha256": hashlib.sha256((HERE / f"{args.set}.json").read_bytes()).hexdigest(),
         "retrieval": {
             "source_retrieved": metrics["retrieval_hit_rate"],
             "mean_reciprocal_rank": metrics["retrieval_mrr"],
@@ -135,6 +144,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--set", choices=("heldout", "heldout2"), default="heldout2")
     parser.add_argument("--embedder", choices=("hash", "minilm"), default="minilm")
     parser.add_argument("--check", choices=("lexical", "entailment"), default="entailment")
     parser.add_argument("--live", action="store_true", help="answer with a real model")

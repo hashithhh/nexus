@@ -329,6 +329,13 @@ class CausalAttributionEngine:
 
         if claims and retrievals:
             scorer = CausalScorer([r.content for r in retrievals])
+            names = [_document_name(r) for r in retrievals]
+            # A number may be in the title only: "the 2026 report".
+            named = (
+                CausalScorer([f"{n} {r.content}" for n, r in zip(names, retrievals, strict=True)])
+                if model
+                else scorer
+            )
             chunk_vectors = await self.embedding_service.embed_documents(
                 [r.content for r in retrievals]
             )
@@ -351,7 +358,7 @@ class CausalAttributionEngine:
                 contributions.sort(key=lambda c: c.causal_score, reverse=True)
                 # One wrong figure makes the claim wrong, however much of the
                 # rest matches, so every number must appear in the passages.
-                numbers_ok = scorer.numbers_found(claim_terms) == 1.0
+                numbers_ok = named.numbers_found(claim_terms) == 1.0
                 if model is None:
                     judgement = Judgement(
                         "supported"
@@ -365,6 +372,7 @@ class CausalAttributionEngine:
                         claim.text,
                         [r.content for r in retrievals],
                         partial(_overlap, claim_terms),
+                        names,
                     )
                     if judgement.verdict == "supported" and not numbers_ok:
                         judgement = Judgement("not_found", 0.0)
@@ -435,6 +443,14 @@ class CausalAttributionEngine:
             unsupported=sum(1 for s in scored_claims if not s.supported),
             contradicted=sum(1 for s in scored_claims if s.judgement.verdict == "contradicted"),
         )
+
+
+def _document_name(retrieval: AttributionRetrieval) -> str:
+    """The document's own title, else its file name in words, else nothing."""
+    if retrieval.heading:
+        return retrieval.heading
+    stem = (retrieval.document_title or "").rsplit(".", 1)[0]
+    return re.sub(r"[-_]+", " ", stem)
 
 
 def _overlap(claim_terms: set[str], text: str) -> float:

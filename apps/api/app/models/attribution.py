@@ -86,6 +86,8 @@ class AttributionRetrieval(Base, TimestampMixin):
     hybrid_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     document_title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    # First line of the document, which usually names it.
+    heading: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # PDF pages the chunk came from. Null for text files and older documents.
     page_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
     page_end: Mapped[int | None] = mapped_column(Integer, nullable=True)

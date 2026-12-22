@@ -25,21 +25,22 @@ from typing import Any
 LABELS = {"SUPPORT": "supported", "CONTRADICT": "contradicted"}
 
 
-def load(directory: Path, split: str) -> list[tuple[str, str, str]]:
-    """(claim, abstract, expected verdict) for each claim and cited abstract."""
+def load(directory: Path, split: str) -> list[tuple[str, str, str, str]]:
+    """(claim, title, abstract, expected verdict) for each claim and cited abstract."""
     lines = (directory / "corpus.jsonl").read_text().splitlines()
-    abstracts = {d["doc_id"]: "\n".join(d["abstract"]) for d in map(json.loads, lines)}
+    papers = {d["doc_id"]: d for d in map(json.loads, lines)}
     cases = []
     for line in (directory / f"claims_{split}.jsonl").read_text().splitlines():
         claim = json.loads(line)
         for doc_id in claim["cited_doc_ids"]:
             evidence = claim["evidence"].get(str(doc_id))
             label = LABELS[evidence[0]["label"]] if evidence else "not_found"
-            cases.append((claim["claim"], abstracts[doc_id], label))
+            paper = papers[doc_id]
+            cases.append((claim["claim"], paper["title"], "\n".join(paper["abstract"]), label))
     return cases
 
 
-async def run(cases: list[tuple[str, str, str]]) -> dict[str, Any]:
+async def run(cases: list[tuple[str, str, str, str]]) -> dict[str, Any]:
     from app.attribution.claims import Claim
     from app.attribution.engine import CausalAttributionEngine
     from app.models.attribution import AttributionRetrieval
@@ -49,11 +50,11 @@ async def run(cases: list[tuple[str, str, str]]) -> dict[str, Any]:
         label: Counter() for label in (*LABELS.values(), "not_found")
     }
     started = time.monotonic()
-    for text, abstract, expected in cases:
+    for text, title, abstract, expected in cases:
         # Each entry is one claim already, so do not split it again.
         claim = Claim(0, text, 0, len(text))
         engine.decomposer.decompose = lambda _, claim=claim: [claim]  # type: ignore[method-assign]
-        passages = [AttributionRetrieval(id=uuid.uuid4(), content=abstract)]
+        passages = [AttributionRetrieval(id=uuid.uuid4(), content=abstract, heading=title)]
         (scored,) = await engine.score(text, passages)
         confusion[expected][scored.judgement.verdict] += 1
     accepted = sum(counts["supported"] for counts in confusion.values())
