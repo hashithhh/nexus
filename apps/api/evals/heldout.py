@@ -116,6 +116,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     answerable = [case for case in report["cases"] if case["kind"] == "answerable"]
     return {
         "mode": "live" if args.live else "offline",
+        "follow_up": args.follow_up,
         "embedder": args.embedder,
         "claim_check": args.check,
         "context_token_budget": settings.rag_context_token_budget,
@@ -148,6 +149,7 @@ def main() -> None:
     parser.add_argument("--embedder", choices=("hash", "minilm"), default="minilm")
     parser.add_argument("--check", choices=("lexical", "entailment"), default="entailment")
     parser.add_argument("--live", action="store_true", help="answer with a real model")
+    parser.add_argument("--follow-up", action="store_true", help="ask after another question")
     parser.add_argument("--gateway-url", default="http://127.0.0.1:8080")
     parser.add_argument("--gateway-api-key", default="")
     parser.add_argument("--model", default="default")

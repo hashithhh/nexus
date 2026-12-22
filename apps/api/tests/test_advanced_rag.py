@@ -5,10 +5,15 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.rag.retrieval.context import DocumentChunkRetriever, UnifiedSearchResult
+from app.rag.retrieval.context import (
+    ContextRetriever,
+    DocumentChunkRetriever,
+    UnifiedSearchResult,
+)
 from app.rag.retrieval.context_compressor import ContextCompressor
 from app.rag.retrieval.query_rewriter import QueryRewriter
 from app.rag.retrieval.reasoning import MultiDocumentReasoner
+from app.rag.retrieval.service import RetrievalService
 
 
 @pytest.mark.asyncio
@@ -33,8 +38,52 @@ async def test_query_rewriter_with_llm():
         {"role": "user", "content": "I need help with PostgreSQL."},
     ]
     rewritten = await rewriter.rewrite("How to set it up?", history)
-    assert rewritten == ["Install PostgreSQL via Docker Compose"]
+    assert len(rewritten) == 2
+    assert "set it up" in rewritten[0]  # the user's own words are always searched
+    assert rewritten[1] == "Install PostgreSQL via Docker Compose"
     mock_llm.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_a_first_question_is_searched_as_written_without_a_model_call():
+    mock_llm = AsyncMock(return_value="something else")
+    assert await QueryRewriter(llm_caller=mock_llm).rewrite("How loud is the fan?", []) == [
+        "How loud is the fan?"
+    ]
+    mock_llm.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "rewrite",
+    [
+        "I cannot find that information in the uploaded sources.",
+        "How long does the battery last according to the brochure?",
+    ],
+)
+async def test_a_bad_rewrite_cannot_hide_the_passage_the_user_asked_about(db_session, rewrite):
+    """Both rewrites came from a real model on a follow-up question. They used
+    to replace the question, so the search looked for the wrong thing."""
+    user_id = uuid.uuid4()
+    service = RetrievalService(db_session)
+    for name, content in (
+        ("fan.txt", b"The fan was measured at 41 decibels from one metre away."),
+        ("battery.txt", b"The battery lasts 15 years according to the brochure."),
+    ):
+        await service.ingest_document(
+            filename=name, content_type="text/plain", content=content, owner_id=user_id
+        )
+    result = await ContextRetriever(
+        db_session, llm_caller=AsyncMock(return_value=rewrite)
+    ).retrieve(
+        "How many decibels was the fan measured at?",
+        user_id,
+        history=[
+            {"role": "user", "content": "How long does the battery last?"},
+            {"role": "assistant", "content": "The battery lasts 15 years."},
+        ],
+    )
+    assert "41 decibels" in result.context
 
 
 def test_context_compressor_reduces_token_usage():

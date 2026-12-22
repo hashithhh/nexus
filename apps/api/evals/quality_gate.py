@@ -200,7 +200,7 @@ async def run(
     async def extractive_model(
         self: BaseAgent, query: str, model: str, temperature: float, max_tokens: int | None
     ) -> str:
-        if query.startswith("You are a query rewriting assistant"):
+        if self.name == "QueryRewriter":
             raise RuntimeError("offline: use the rule-based rewrite")
         if 'Reply exactly: "I cannot find' in query:
             return REFUSAL
@@ -245,7 +245,17 @@ async def run(
             else _NullContext()
         )
         with context:
+            # Asked as a follow-up, a question comes after the one before it in the
+            # set and that one's correct answer. The two are often unrelated.
+            follow_up = getattr(args, "follow_up", False)
+            earlier = golden["answerable"][-1:] + golden["answerable"][:-1]
+            history_of = {c["id"]: p for c, p in zip(golden["answerable"], earlier, strict=True)}
             for kind, case in cases:
+                before = history_of.get(case["id"], golden["answerable"][0])
+                history = [
+                    {"role": "user", "content": before["question"]},
+                    {"role": "assistant", "content": before["evidence"]},
+                ]
                 current.clear()
                 started = time.monotonic()
                 outcome = await ResearchAgent().run(
@@ -254,6 +264,7 @@ async def run(
                     max_tokens=args.max_tokens,
                     db=db,
                     user_id=user.id,
+                    history=history if follow_up else None,
                     on_retrieval=remember,
                 )
                 seconds = time.monotonic() - started

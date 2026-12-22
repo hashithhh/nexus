@@ -446,11 +446,13 @@ class CausalAttributionEngine:
 
 
 def _document_name(retrieval: AttributionRetrieval) -> str:
-    """The document's own title, else its file name in words, else nothing."""
-    if retrieval.heading:
-        return retrieval.heading
-    stem = (retrieval.document_title or "").rsplit(".", 1)[0]
-    return re.sub(r"[-_]+", " ", stem)
+    """File name in words, then title. People use either: the word "brochure"
+    may be in the file name only, and "scan-0412.pdf" says nothing."""
+    file = re.sub(r"[-_]+", " ", (retrieval.document_title or "").rsplit(".", 1)[0])
+    heading = retrieval.heading or ""
+    if set(file.lower().split()) <= set(re.findall(r"\w+", heading.lower())):
+        return heading
+    return f"{file}, {heading}" if heading else file
 
 
 def _overlap(claim_terms: set[str], text: str) -> float:

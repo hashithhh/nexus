@@ -80,7 +80,7 @@ def test_the_model_is_told_which_document_a_sentence_is_from() -> None:
 async def test_a_year_in_the_title_counts_as_a_number_in_the_source(
     db_session, monkeypatch
 ) -> None:
-    model = StubModel({"Bridge report 2026: The plate reached 11 percent.": (0.0, 0.9)})
+    model = StubModel({"scan, Bridge report 2026: The plate reached 11 percent.": (0.0, 0.9)})
     monkeypatch.setattr(engine_module, "get_entailment_model", lambda: model)
     passage = AttributionRetrieval(
         id=uuid.uuid4(),
@@ -92,6 +92,20 @@ async def test_a_year_in_the_title_counts_as_a_number_in_the_source(
         "The plate reached 11 percent in the 2026 report.", [passage]
     )
     assert scored.supported
+
+
+@pytest.mark.parametrize(
+    ("file", "heading", "name"),
+    [
+        ("solstice-brochure.pdf", "Meet Solstice", "solstice brochure, Meet Solstice"),
+        ("field_report.pdf", "Solstice: field report", "Solstice: field report"),
+        ("notes.txt", None, "notes"),
+        (None, None, ""),
+    ],
+)
+def test_a_document_is_named_by_file_and_title(file, heading, name) -> None:
+    passage = AttributionRetrieval(document_title=file, heading=heading)
+    assert engine_module._document_name(passage) == name
 
 
 @pytest.mark.parametrize(

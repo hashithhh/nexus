@@ -25,6 +25,7 @@ from app.core.exceptions import AppError
 from app.core.logging import get_logger
 from app.core.observability import PROVIDER_EVENTS
 from app.rag.retrieval.context import ContextRetriever, RetrievalResult, build_grounded_prompt
+from app.rag.retrieval.query_rewriter import REWRITER_PROMPT
 from app.services.usage import account, meter
 
 logger = get_logger(__name__)
@@ -223,17 +224,15 @@ class BaseAgent:
         tokens = max_tokens if max_tokens is not None else self.max_tokens
         self.last_usage = None
 
-        async def agent_llm_caller(prompt: str) -> str:
-            return await self._call_llm(
-                query=prompt,
-                model=selected_model,
-                temperature=temp,
-                max_tokens=tokens,
+        async def rewrite_query(prompt: str) -> str:
+            rewriter = BaseAgent("QueryRewriter", REWRITER_PROMPT)
+            return await rewriter._call_llm(
+                query=prompt, model=selected_model, temperature=0.0, max_tokens=100
             )
 
         llm_query = query
         if db is not None:
-            retriever = ContextRetriever(db, llm_caller=agent_llm_caller)
+            retriever = ContextRetriever(db, llm_caller=rewrite_query)
             retrieval = await self._retrieve_context(retriever, query, user_id, history, emit)
             llm_query = build_grounded_prompt(query, retrieval.context, retrieval.route)
             if on_retrieval is not None:

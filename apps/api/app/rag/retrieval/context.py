@@ -674,17 +674,21 @@ class ContextRetriever:
         history: list[dict[str, str]] | None = None,
     ) -> RetrievalResult:
         """Retrieve the user's relevant document chunks and render the context."""
-        # Query rewriting uses only the real conversation history supplied by
-        # the caller.
-        rewritten_queries = await self.query_rewriter.rewrite(query, history)
-        search_query = rewritten_queries[0] if rewritten_queries else query
+        # Uses only the real conversation history supplied by the caller.
+        queries = await self.query_rewriter.rewrite(query, history) or [query]
+        search_query = " ".join(queries)
         route = route_query_sources(query)
 
-        chunks = await self.chunk_retriever.search(
-            query=search_query,
-            owner_id=user_id,
-            top_k=chunk_top_k * 3,
-        )
+        best: dict[uuid.UUID | None, UnifiedSearchResult] = {}
+        for wording in queries:
+            for found in await self.chunk_retriever.search(
+                query=wording, owner_id=user_id, top_k=chunk_top_k * 3
+            ):
+                known = best.get(found.source_id)
+                if known is None or found.hybrid_score > known.hybrid_score:
+                    best[found.source_id] = found
+        chunks = sorted(best.values(), key=lambda c: c.hybrid_score, reverse=True)
+        chunks = chunks[: chunk_top_k * 3]
         chunk_dicts = [
             {
                 "content": c.content,

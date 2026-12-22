@@ -9,8 +9,24 @@ from app.core.logging import get_logger
 logger = get_logger(__name__)
 
 
+# Sent as the system prompt. The answering agent's own prompt tells it to refuse
+# when the context lacks an answer, and with it a model returned that refusal as
+# the search query.
+REWRITER_PROMPT = (
+    "You turn a follow-up question into one search query that makes sense without "
+    "the conversation. Replace words such as 'it' and 'that one' with what they "
+    "refer to. Keep the subject of the latest question; never go back to an earlier "
+    "question. Do not answer the question. Reply with the search query only."
+)
+
+
 class QueryRewriter:
-    """Rewrites user queries to optimize RAG retrieval performance."""
+    """Turns a user's question into the queries to search with.
+
+    The user's own words always come first. A follow-up question may also get one
+    rewrite from the model, which is searched as well and never instead: a wrong
+    rewrite can then add a passage but not hide one.
+    """
 
     def __init__(
         self,
@@ -19,65 +35,30 @@ class QueryRewriter:
         self.llm_caller = llm_caller
 
     async def rewrite(self, query: str, history: list[dict[str, str]] | None = None) -> list[str]:
-        """Rewrite a user query into one or more search-optimized queries.
-
-        Args:
-            query: The raw user query.
-            history: Optional list of past messages in the conversation (role/content format).
-
-        Returns:
-            A list of search-optimized query variations (at least one, usually the best first).
-        """
         if not query.strip():
             return []
-
-        # Try LLM-based rewriting if LLM caller is provided
-        if self.llm_caller is not None:
+        queries = [self._rewrite_rule_based(query, history or [])]
+        # A first question has nothing to resolve, so it costs no model call.
+        if self.llm_caller is not None and history:
             try:
-                rewritten = await self._rewrite_with_llm(query, history or [])
-                if rewritten:
-                    return rewritten
+                rewritten = await self._rewrite_with_llm(query, history)
+                if rewritten and rewritten not in queries:
+                    queries.append(rewritten)
             except Exception as e:
                 logger.warning("query_rewriter_llm_failed", error=str(e))
-                # Fallback to rule-based
+        return queries
 
-        return [self._rewrite_rule_based(query, history or [])]
-
-    async def _rewrite_with_llm(
-        self, query: str, history: list[dict[str, str]]
-    ) -> list[str] | None:
-        if self.llm_caller is None:
-            return None
-        formatted_history = ""
-        for msg in history[-5:]:  # look at last 5 turns max
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-            formatted_history += f"{role.capitalize()}: {content}\n"
-
-        prompt = (
-            "You are a query rewriting assistant for a RAG retrieval system.\n"
-            "Your task is to rewrite the user's latest query to optimize search retrieval.\n"
-            "Analyze the latest query and the conversation history to:\n"
-            "1. Resolve pronouns and co-references (e.g. 'it', 'they', 'this', 'that').\n"
-            "2. Strip conversational filler (e.g. 'can you tell me', 'what is', 'show me').\n"
-            "3. Add key context from the history if needed for the query to be self-contained.\n"
-            "4. Add relevant synonyms or search terms if appropriate.\n\n"
-            f"Conversation History:\n{formatted_history or 'None'}\n"
-            f"Latest Query: {query}\n\n"
-            "Output only the best rewritten search queries, one per line. Do not add numbering, preamble, or explanation. "
-            "Provide up to 3 variations, with the most specific and descriptive query first."
+    async def _rewrite_with_llm(self, query: str, history: list[dict[str, str]]) -> str | None:
+        assert self.llm_caller is not None
+        turns = "\n".join(
+            f"{turn.get('role', 'user').capitalize()}: {turn.get('content', '')}"
+            for turn in history[-5:]
         )
-
-        response = await self.llm_caller(prompt)
-        variations = [line.strip() for line in response.split("\n") if line.strip()]
-        # Filter out lines that look like numbers or explanations
-        cleaned = []
-        for var in variations:
-            # remove leading numbers like '1. ', '2. ', etc.
-            var = re.sub(r"^\d+[\.\-\s]+", "", var).strip(" \"'*")
-            if var and var.lower() not in {"none", "null"} and len(var) > 2:
-                cleaned.append(var)
-        return cleaned if cleaned else None
+        response = await self.llm_caller(f"Conversation:\n{turns}\n\nLatest question: {query}")
+        lines = [
+            re.sub(r"^\d+[.\-)\s]+", "", line).strip(" \"'*") for line in response.splitlines()
+        ]
+        return next((line for line in lines if len(line) > 2), None)
 
     def _rewrite_rule_based(self, query: str, history: list[dict[str, str]]) -> str:
         """Deterministic fallback when LLM is unavailable or fails."""
