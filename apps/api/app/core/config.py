@@ -139,6 +139,7 @@ class Settings(BaseSettings):
     # capture scheduler is a no-op and no attribution rows are written.
     job_workers: int = Field(default=2, ge=0, le=32)
     job_lease_seconds: int = Field(default=120, ge=5)
+    job_timeout_seconds: int = Field(default=600, ge=5)
     job_max_attempts: int = Field(default=4, ge=1, le=10)
     job_owner_limit: int = Field(default=128, ge=1)
     attribution_enabled: bool = True

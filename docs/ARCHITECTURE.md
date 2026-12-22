@@ -86,7 +86,7 @@ stateless and never touches either.
 | Attribution capture | `asyncio` task in the API process | Snapshotting the answer and its retrieval is cheap; it then enqueues the analysis job. |
 
 Jobs live in the `jobs` table. A worker claims one with
-`FOR UPDATE SKIP LOCKED`, holds a lease (`job_lease_seconds`), and commits
+`FOR UPDATE SKIP LOCKED`, renews its lease (`job_lease_seconds`) while it works, and commits
 the result and the terminal state together. Failures retry with jittered
 backoff up to `job_max_attempts`; a worker that dies loses its lease, and
 another worker reclaims the job. Per-account admission (`admit()`) locks the

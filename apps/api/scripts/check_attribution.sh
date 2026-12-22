@@ -22,7 +22,7 @@ sql "INSERT INTO memories(id,memory_type,content,memory_metadata) VALUES(gen_ran
 sql "INSERT INTO retrieval_weight_sets(id,version) VALUES(gen_random_uuid(),42)"
 alembic upgrade head
 test "$(sql 'SELECT content FROM legacy_memories')" = round-trip
-alembic downgrade -3
+alembic downgrade 0017_job_events
 test "$(sql 'SELECT content FROM memories')" = round-trip
 test "$(sql 'SELECT version FROM retrieval_weight_sets')" = 42
 alembic upgrade head

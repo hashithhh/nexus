@@ -64,7 +64,7 @@ Run these checks independently from the repository root. Playwright uses a mocke
 bash apps/api/scripts/check_attribution.sh
 ```
 
-Only the last command needs Docker. It starts disposable PostgreSQL with pgvector on loopback, applies migrations, rolls back three revisions and reapplies them. It checks worker recovery and runs 24 concurrent turns with two database connections and zero overflow. It verifies that all analyses complete and every connection returns to the pool. Synthetic text, a stub generator and hash embeddings isolate concurrency and accounting from answer quality. See [the recorded drill](EVIDENCE.md#a-pool-of-two-connections).
+Only the last command needs Docker. It starts disposable PostgreSQL with pgvector on loopback, applies migrations, rolls back to revision 0017 and reapplies the rest. It checks worker recovery and runs 24 concurrent turns with two database connections and zero overflow. It verifies that all analyses complete and every connection returns to the pool. Synthetic text, a stub generator and hash embeddings isolate concurrency and accounting from answer quality. See [the recorded drill](EVIDENCE.md#a-pool-of-two-connections).
 
 ## Local models for search and claim checks
 
@@ -105,7 +105,7 @@ Activity shows the latest 50 jobs for the current account. POST a multipart file
 
 Workers claim a ready row with SKIP LOCKED. The current lease must pass a row lock and deadline check to publish. A cancel or new lease fences old writes. Output and job completion commit together in PostgreSQL. External provider calls may repeat, and the optional external vector backend may retain orphan vectors after a rollback. The background answer snapshot can be lost before admission if the process exits or the queue fills.
 
-Set JOB_WORKERS=0 to disable embedded workers and run `python -m app.services.jobs` separately against the same database and model configuration. The defaults allow 128 queued or running jobs per owner, four attempts and a 120-second lease. Check provider reachability, embedding model and lease duration before retrying exhausted work. On the job detail URL use POST suffixes `/retry` or `/cancel`.
+Set JOB_WORKERS=0 to disable embedded workers and run `python -m app.services.jobs` separately against the same database and model configuration. The defaults allow 128 queued or running jobs per owner, four attempts and a 120-second lease, which a live worker renews for up to 600 seconds per attempt. Check provider reachability, embedding model and lease duration before retrying exhausted work. On the job detail URL use POST suffixes `/retry` or `/cancel`.
 
 ## Provider controls
 

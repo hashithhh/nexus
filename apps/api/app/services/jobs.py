@@ -2,6 +2,8 @@
 
 A worker may execute a job more than once. It can publish results only while
 its lease token still owns the row. Output and completion share one commit.
+The lease is short, so a dead worker's job is picked up quickly, and a live
+worker renews it. ``job_timeout_seconds`` bounds the whole attempt.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from opentelemetry import trace
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.attribution.engine import CausalAttributionEngine
@@ -203,24 +205,56 @@ async def fail(db: AsyncSession, claim: Claim, reason: str) -> None:
     await db.commit()
 
 
+async def keep_lease(claim: Claim) -> None:
+    """Renew the lease until cancelled, or until this worker no longer owns it."""
+    lease = get_settings().job_lease_seconds
+    while True:
+        await asyncio.sleep(lease / 3)
+        try:
+            async with get_session_factory()() as db:
+                renewed = await db.scalar(
+                    update(Job)
+                    .where(
+                        Job.id == claim.job_id,
+                        Job.lease == claim.lease,
+                        Job.state == "running",
+                        Job.available_at > func.clock_timestamp(),
+                    )
+                    .values(available_at=func.clock_timestamp() + timedelta(seconds=lease))
+                    .returning(Job.id)
+                    .execution_options(synchronize_session=False)
+                )
+                await db.commit()
+        except Exception as exc:
+            # Two more tries fit in the lease. If all fail it expires, and
+            # owned_lease refuses this worker's output.
+            log.warning("job_lease_renewal_failed", reason=type(exc).__name__)
+            continue
+        if renewed is None:
+            return
+
+
 async def run_one() -> bool:
     factory = get_session_factory()
     async with factory() as db:
         claim = await claim_next(db)
     if claim is None:
         return False
+    renewal = asyncio.create_task(keep_lease(claim))
     try:
         with (
             tracer.start_as_current_span("jobs." + claim.kind),
             JOB_SECONDS.labels(claim.kind).time(),
         ):
-            async with asyncio.timeout(get_settings().job_lease_seconds - 1), factory() as db:
+            async with asyncio.timeout(get_settings().job_timeout_seconds), factory() as db:
                 await _execute(db, claim)
     except Exception as exc:
         reason = type(exc).__name__[:80]
         log.warning("job_failed", job_id=str(claim.job_id), attempt=claim.attempts, reason=reason)
         async with factory() as db:
             await fail(db, claim, reason)
+    finally:
+        renewal.cancel()
     return True
 
 
