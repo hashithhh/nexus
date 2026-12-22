@@ -1,0 +1,25 @@
+{
+  "dataset": "SciFact dev",
+  "claims_sha256": "86f0435d08fdb65d1aa41d1472684f57e6e71930626497bdf4d7a9ec1a632217",
+  "claim_check": "lexical",
+  "cases": 340,
+  "expected_to_verdict": {
+    "supported": {
+      "not_found": 22,
+      "supported": 116
+    },
+    "contradicted": {
+      "supported": 56,
+      "not_found": 15
+    },
+    "not_found": {
+      "not_found": 77,
+      "supported": 54
+    }
+  },
+  "true_accepted": 0.8405797101449275,
+  "contradicted_claims_accepted": 0.7887323943661971,
+  "unsettled_claims_accepted": 0.4122137404580153,
+  "accepted_that_are_true": 0.5132743362831859,
+  "seconds_per_claim": 0.019
+}

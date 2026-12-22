@@ -1,0 +1,28 @@
+{
+  "dataset": "SciFact dev",
+  "claims_sha256": "86f0435d08fdb65d1aa41d1472684f57e6e71930626497bdf4d7a9ec1a632217",
+  "claim_check": "entailment",
+  "cases": 340,
+  "expected_to_verdict": {
+    "supported": {
+      "not_found": 67,
+      "supported": 60,
+      "contradicted": 11
+    },
+    "contradicted": {
+      "not_found": 38,
+      "contradicted": 26,
+      "supported": 7
+    },
+    "not_found": {
+      "not_found": 118,
+      "contradicted": 9,
+      "supported": 4
+    }
+  },
+  "true_accepted": 0.43478260869565216,
+  "contradicted_claims_accepted": 0.09859154929577464,
+  "unsettled_claims_accepted": 0.030534351145038167,
+  "accepted_that_are_true": 0.8450704225352113,
+  "seconds_per_claim": 0.532
+}
