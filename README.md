@@ -73,4 +73,4 @@ Open [localhost:3000](http://localhost:3000), create an account and choose **Try
 
 [Evidence and raw data](docs/EVIDENCE.md) · [Run and develop](docs/OPERATIONS.md) · [Deploy](docs/DEPLOYMENT.md) · [Kubernetes](deploy/helm/nexus/README.md) · [Model gateway](apps/gateway/README.md) · [API](docs/API_CONTRACTS.md) · [Streaming protocol](docs/SSE_PROTOCOL.md) · [Roadmap](docs/ROADMAP.md)
 
-Copyright Hashith Alakunta. All rights reserved. The code is public to read. Ask before you reuse it.
+Copyright 2026 Hashith Alakunta. Licensed under [Apache-2.0](LICENSE).
