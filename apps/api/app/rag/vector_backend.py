@@ -1,7 +1,7 @@
 """Optional Lodestone backend for document-chunk vector search.
 
 With ``VECTOR_BACKEND=lodestone`` every chunk vector is also written to a
-``lodestone_server`` (github.com/hashithhh/loadstone, HTTP API v1), and the two
+``lodestone_server`` (github.com/hashithhh/lodestone, HTTP API v1), and the two
 document-search paths (``RetrievalService`` and ``DocumentChunkRetriever``) ask
 Lodestone for nearest neighbours instead of running pgvector's ``<=>``.
 

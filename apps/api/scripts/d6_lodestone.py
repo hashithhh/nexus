@@ -1,7 +1,7 @@
 """Lodestone D6: the same document search through pgvector and through Lodestone.
 
 What this measures, and what it may not be used for, is fixed by Lodestone's
-ADR-021 (github.com/hashithhh/loadstone, docs/adr/021-d6-scope.md): D6 is an
+ADR-021 (github.com/hashithhh/lodestone, docs/adr/021-d6-scope.md): D6 is an
 integration result. It shows both backends serving Nexus's document search over
 the same rows, and reports recall against an exact scan and latency for each.
 It draws no conclusion about which backend is better: the corpus is small, so
